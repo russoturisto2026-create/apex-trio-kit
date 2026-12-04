@@ -130,6 +130,22 @@ final class BolusAccountTests: XCTestCase {
         XCTAssertNotNil(near.first ?? nil)
     }
 
+    func testARecordOneStepAboveOurOrderPairs() throws {
+        pastOf(5)
+        let action = accepted(5_000, 2.025)
+        let pairs = pair(try answerWith(bolusRecord(tenOClock + 60, 82, 82)).records)
+        XCTAssertEqual(pairs.count, 1)
+        XCTAssertEqual(pairs[0]?.id, action.id)
+    }
+
+    func testARecordThatRoundsOurOrderUpOneStepPairs() throws {
+        pastOf(5)
+        let action = accepted(5_000, 2.025)
+        let pairs = pair(try answerWith(bolusRecord(tenOClock + 60, 81, 82)).records)
+        XCTAssertEqual(pairs.count, 1)
+        XCTAssertEqual(pairs[0]?.id, action.id)
+    }
+
     func testARecordOfAnotherDoseOrOneWithAnExtendedPartPairsWithNothing() throws {
         pastOf(5)
         _ = accepted(5_000, 0.4, "SMB")

@@ -43,6 +43,17 @@ final class JournalPicturesTests: XCTestCase {
         XCTAssertTrue(bench.openCommands().isEmpty)
     }
 
+    func testOurBolusOrderedOneStepBelowTheRecordPairsTheRecordTheRowIsTheRecord() throws {
+        bench.ours(acceptedAt, units: 2.025, deliveredUnits: 2.05, type: "NORMAL")
+        XCTAssertTrue(try bench.settle([bolusRecord(two, 82, 82)] + ten().prefix(9), dayRaw: 282))
+        XCTAssertEqual(bench.rows().count, 1)
+        let row = try XCTUnwrap(bench.rows().first)
+        XCTAssertEqual(row.amountUnits, 2.05, accuracy: 1e-9)
+        XCTAssertEqual(row.type, "NORMAL")
+        XCTAssertTrue(bench.notices().isEmpty)
+        XCTAssertTrue(bench.openCommands().isEmpty)
+    }
+
     func testThreeRecordsMovedAtOnceABolusOnThePumpOursAnotherOnThePumpThreeRows() throws {
         bench.ours(acceptedAt, units: 0.5, deliveredUnits: 0.5)
         XCTAssertTrue(try bench.settle([at(2, 8), at(1, 20), at(0, 12)] + ten().prefix(7), dayRaw: 240))

@@ -91,7 +91,7 @@ public final class BolusAccount {
             }
             let at = open.firstIndex { action in
                 action.journalTopSeq < record.seq && !stampedBefore(record, action) &&
-                    ApexProtocol.sameDose(action.amount, bolus.requestedUnits) && Self.agrees(action, delivered: bolus.deliveredUnits)
+                    Self.sameOrder(action.amount, bolus.requestedUnits) && Self.agrees(action, delivered: bolus.deliveredUnits)
             }
             pairs.append(at.map { open.remove(at: $0) })
         }
@@ -128,10 +128,22 @@ public final class BolusAccount {
     /// the frames showed: the two together.
     private static let stoppedSlackUnits = 2 * ApexProtocol.doseScale
 
+    /// True when `requested` is the order or the dose the pump rounds that order up to. The pump gives a
+    /// dose in its own step (asked 2.025 U, delivered 2.05 U) and its record may hold the rounded ask.
+    private static func sameOrder(_ ordered: Double, _ requested: Double) -> Bool {
+        ApexProtocol.sameDose(ordered, requested) || ApexProtocol.sameDose(pumpRounded(ordered), requested)
+    }
+
+    /// `units` rounded up to the step the pump gives that dose in.
+    private static func pumpRounded(_ units: Double) -> Double {
+        let raw = Int((units / ApexProtocol.doseScale).rounded())
+        return Double(ApexBolusRecord.roundedUpToStep(raw)) * ApexProtocol.doseScale
+    }
+
     /// True when `delivered` agrees with what the picture saw: within `stoppedSlackUnits` of the last word,
-    /// or anything up to the order when that was not seen.
+    /// or anything up to the pump's rounded order when that was not seen.
     private static func agrees(_ action: Action, delivered: Double) -> Bool {
-        if delivered > action.amount + ApexProtocol.rounding { return false }
+        if delivered > pumpRounded(action.amount) + ApexProtocol.rounding { return false }
         guard action.lastWordSeen, let seen = action.seenUnits else { return true }
         return abs(delivered - seen) <= stoppedSlackUnits + ApexProtocol.rounding
     }
