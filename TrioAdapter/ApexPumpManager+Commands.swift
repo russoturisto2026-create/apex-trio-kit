@@ -209,7 +209,7 @@ extension ApexPumpManager: PumpManager {
     /// The limits are kept; the driver writes them to the pump at its next heartbeat, see `ApexLimits`.
     func syncDeliveryLimits(limits deliveryLimits: DeliveryLimits, completion: @escaping (Result<DeliveryLimits, Error>) -> Void) {
         settings.update { state in
-            if let bolus = deliveryLimits.maximumBolus { state.maxBolusUnits = bolus.doubleValue(for: .internationalUnit()) }
+            if let bolus = deliveryLimits.maximumBolus { state.maxBolusUnits = bolus.doubleValue(for: .internationalUnit) }
             if let basal = deliveryLimits.maximumBasalRate { state.maxBasalRate = basal.doubleValue(for: .internationalUnitsPerHour) }
         }
         completion(.success(deliveryLimits))

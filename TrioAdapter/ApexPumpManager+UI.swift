@@ -39,7 +39,7 @@ extension ApexPumpManager: PumpManagerUI {
 
     var smallImage: UIImage? { nil }
 
-    var pumpStatusHighlight: DeviceStatusHighlight? {
+    var pumpStatusHighlight: PumpStatusHighlight? {
         let pump = driver.pumpState
         if settings.state.accountOpen {
             return PumpStatusHighlight(localizedMessage: "Account not settled", imageName: "exclamationmark.circle.fill", state: .critical)

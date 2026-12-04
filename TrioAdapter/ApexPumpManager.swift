@@ -10,6 +10,7 @@ import LoopKit
 final class ApexPumpManager: DeviceManager {
 
     static let pluginIdentifier = "ApexTruCare"
+    var pluginIdentifier: String { Self.pluginIdentifier }
     let localizedTitle = "Apex TruCare III"
 
     let settings: ApexManagerSettings
@@ -85,8 +86,16 @@ final class ApexPumpManager: DeviceManager {
         }
         rows.scheduledRate = { [weak self] in self?.driver.pumpState.scheduledBasalRate ?? 0.0 }
         rows.insulinType = { [weak self] in self?.insulinType }
-        alerts.issue = { [weak self] alert in self?.pumpDelegate.notify { $0?.issueAlert(alert) } }
-        alerts.retract = { [weak self] identifier in self?.pumpDelegate.notify { $0?.retractAlert(identifier: identifier) } }
+        alerts.issue = { [weak self] alert in
+            self?.pumpDelegate.notify { delegate in
+                Task { @MainActor in await delegate?.issueAlert(alert) }
+            }
+        }
+        alerts.retract = { [weak self] identifier in
+            self?.pumpDelegate.notify { delegate in
+                Task { @MainActor in await delegate?.retractAlert(identifier: identifier) }
+            }
+        }
         log.onProblem = { [weak self] message in
             guard let self else { return }
             let serial = settings.state.serialNumber
@@ -137,6 +146,20 @@ final class ApexPumpManager: DeviceManager {
             state.onboarded = false
             state.rows = []
             state.runningTbr = nil
+        }
+    }
+
+    /// Tell the app the pump is being removed, then run `completion`.
+    func notifyDelegateOfDeactivation(completion: @escaping () -> Void) {
+        pumpDelegate.notify { [weak self] delegate in
+            guard let self else {
+                completion()
+                return
+            }
+            Task {
+                await delegate?.pumpManagerWantsDeletion(self)
+                completion()
+            }
         }
     }
 
@@ -276,12 +299,11 @@ final class ApexPumpManager: DeviceManager {
 
     // Alerts of the app
 
-    func acknowledgeAlert(alertIdentifier: LoopKit.Alert.AlertIdentifier, completion: @escaping (Error?) -> Void) {
+    func acknowledgeAlert(alertIdentifier: LoopKit.Alert.AlertIdentifier) async throws {
         if alertIdentifier == ApexAlerts.accountOpen {
             settings.update { $0.accountOpen = false }
             log.info("Apex: the user read the alert of the bolus account, insulin commands go again")
         }
-        completion(nil)
     }
 
     func getSoundBaseURL() -> URL? { nil }
