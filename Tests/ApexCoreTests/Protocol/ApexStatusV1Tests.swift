@@ -60,8 +60,16 @@ final class ApexStatusV1Tests: XCTestCase {
     }
 
     func testScheduledBasalMatchesThePumpDisplay() throws {
-        // Raw 24 is 0.600 U/h.
-        XCTAssertEqual(try decoded().scheduledBasalRate, 0.600, accuracy: 1e-9)
+        // Raw 24 is 0.600 U/h. The app stores rates as Decimal, so the Double must be the one
+        // closest to 0.600, not the product's 0.6000000000000001.
+        XCTAssertEqual(Decimal(try decoded().scheduledBasalRate), Decimal(string: "0.600")!)
+    }
+
+    func testATemporaryBasalRateIsTheExactDecimalThePumpMeans() throws {
+        // Raw 41 is 1.025 U/h. The app stores rates as Decimal, so the Double must be the one
+        // closest to 1.025, not the product's 1.0250000000000001.
+        let status = try XCTUnwrap(ApexStatusV1.decode(TbrFrames.status(running: true, rateRaw: 41)))
+        XCTAssertEqual(Decimal(status.tbrRate), Decimal(string: "1.025")!)
     }
 
     func testActiveProfileIndexIsDecoded() throws {

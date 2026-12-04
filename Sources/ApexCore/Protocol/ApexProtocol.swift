@@ -132,6 +132,15 @@ public enum ApexProtocol {
         Double(Rounding.nearest(units / doseScale)) * doseScale
     }
 
+    /// A rate in U/h from the pump's steps, as the `Double` closest to the decimal the pump means.
+    ///
+    /// Divide by 40 rather than multiply by `doseScale`: `41 * 0.025` lands one binary step above
+    /// 1.025, at 1.0250000000000001, which the app reads as `Decimal` 1.0250000000000002048.
+    /// Dividing the exact integer by 40 rounds once, to the 1.025 the pump means.
+    public static func rate(steps: Int) -> Double {
+        Double(steps) / 40.0
+    }
+
     /// Slack for doses held as doubles, U: two sums of the same steps can differ by this much.
     public static let rounding = 1e-6
 
