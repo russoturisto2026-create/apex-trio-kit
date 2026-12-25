@@ -130,9 +130,11 @@ public enum ApexProtocol {
         abs(units - otherUnits) < halfStep
     }
 
-    /// `units` rounded to the pump's step.
+    /// `units` rounded to the pump's step, as the `Double` closest to the decimal the pump means.
+    /// Divide by 40 rather than multiply by `doseScale`, for the reason in `rate(steps:)`: the
+    /// multiplication leaves the binary artifact that makes a rate on the step look off it.
     public static func onStep(_ units: Double) -> Double {
-        Double(Rounding.nearest(units / doseScale)) * doseScale
+        rate(steps: Rounding.nearest(units / doseScale))
     }
 
     /// The step the pump dials a dose or a rate in, in raw units: 0.025 below 1, 0.05 from 1, 0.1 from 2.
