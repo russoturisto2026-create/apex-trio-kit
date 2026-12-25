@@ -34,12 +34,12 @@ public final class BolusAccount {
         return (action, HostWrite.EarlyBolus(tempId: action.tempId, timestampMs: acceptedAtMs, amountUnits: units, type: type))
     }
 
-    /// The pump reported `seenUnits` delivered of our running bolus in a progress frame.
+    /// The pump reported `seenUnits` delivered of our running bolus in a progress frame. Nothing is stored
+    /// while the bolus runs: `finished` keeps the last word.
     public func progress(_ action: Action, seenUnits: Double) -> Action {
         var next = action
         next.seenUnits = seenUnits
         next.frames = max(action.frames, 1)
-        update(next)
         return next
     }
 

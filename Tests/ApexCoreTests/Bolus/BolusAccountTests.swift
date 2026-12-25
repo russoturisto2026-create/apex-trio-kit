@@ -67,8 +67,8 @@ final class BolusAccountTests: XCTestCase {
     func testTheEndOfTheBolusIsKeptInThePicture() throws {
         pastOf(3)
         let action = accepted(0, 1.0)
-        _ = account.progress(action, seenUnits: 0.3)
-        let running = try XCTUnwrap(account.openActions().first)
+        let running = account.progress(action, seenUnits: 0.3)
+        XCTAssertEqual(account.openActions(), [action], "nothing is stored while the bolus runs")
         let ended = finished(running, 0.35, frames: 7, pressed: true, cancelled: true, completed: false)
         let kept = try XCTUnwrap(account.openActions().first)
         XCTAssertEqual(account.openActions().count, 1)
