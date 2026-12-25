@@ -43,6 +43,14 @@ public final class BolusCommand {
         public let failure: ApexMessage?
     }
 
+    /// Whether the pump's last word says that less insulin went in than was ordered. Without that
+    /// word—no completion frame and no accepted cancel—the last progress frame is not the end of
+    /// the bolus, and the reconciliation will settle it from the pump's journal.
+    static func reportsShort(ordered: Double, reported: Double, completed: Bool, cancelled: Bool) -> Bool {
+        guard completed, !cancelled else { return false }
+        return ordered - reported >= ApexProtocol.doseScale - ApexProtocol.rounding
+    }
+
     /// Deliver `asked` U as a bolus of the type `type`, the host app's name for it, for example SMB or NORMAL.
     /// `onProgress` gets what the pump reported delivered so far, U.
     public func deliver(asked: Double, type: String, serial: String, onProgress: (Double) -> Void = { _ in }) -> Result {
@@ -96,8 +104,10 @@ public final class BolusCommand {
             "order": order.acceptedAtMs, "units": given, "frames": delivered.frames, "completed": delivered.completed,
             "cancel_pressed": delivered.cancelPressed, "cancelled": delivered.cancelled, "answered": answered
         ])
-        let short = units - given >= ApexProtocol.doseScale
-        if short && !delivered.cancelled {
+        let short = Self.reportsShort(
+            ordered: units, reported: given, completed: delivered.completed, cancelled: delivered.cancelled
+        )
+        if short {
             log.error("Apex: the pump delivered \(given) U of the \(units) U ordered")
             return Result(success: false, enacted: true, deliveredUnits: given, failure: .bolusShort)
         }
