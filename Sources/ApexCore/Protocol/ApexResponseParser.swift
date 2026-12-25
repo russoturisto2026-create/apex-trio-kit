@@ -46,7 +46,7 @@ public final class ApexResponseParser {
             if buffer.count < Self.minFrameLength { break }
 
             let expected = expectedLength()
-            if expected < Self.minFrameLength {
+            if expected < Self.minFrameLength || expected > Self.maxFrameLength {
                 // Not a plausible frame: drop the marker and look for the next one.
                 buffer.removeFirst()
                 continue
@@ -63,9 +63,10 @@ public final class ApexResponseParser {
                 frames.append(ApexResponseFrame(raw))
                 continue
             }
-            // Wrong CRC: a heartbeat written over this frame is taken out; otherwise the frame is dropped.
+            // Wrong CRC: a heartbeat written over this frame is taken out; otherwise only the marker
+            // is dropped, so that a wrong length byte cannot swallow the frames that follow it.
             if takeHeartbeatInside(&frames, within: expected) { continue }
-            buffer.removeFirst(expected)
+            buffer.removeFirst()
             crcErrorCount += 1
         }
         return frames
@@ -102,8 +103,12 @@ public final class ApexResponseParser {
         return declared + (frameId == Self.frameIdWithExtraLength ? Self.extraLength : 0)
     }
 
-    /// Bytes needed before the length of a frame can be known.
-    private static let minFrameLength = 6
+    /// Bytes needed before the length of a frame can be known: six header bytes and two CRC bytes.
+    private static let minFrameLength = 8
+
+    /// A declared length beyond this is no frame at all: the largest known frame is 96 bytes, and
+    /// the 255 bytes the length byte can claim would make the parser wait for a frame that never comes.
+    private static let maxFrameLength = 128
     private static let frameIdWithExtraLength: UInt8 = 0xA5
     private static let extraLength = 2
 }

@@ -52,7 +52,7 @@ public struct ApexResponseFrame: Equatable, Hashable, CustomStringConvertible {
     }
 
     public func has(_ responseDataOffset: Int, _ byteCount: Int = 1) -> Bool {
-        Self.dataBaseOffset + responseDataOffset + byteCount <= raw.count
+        Self.dataBaseOffset + responseDataOffset + byteCount <= raw.count - Self.crcBytes
     }
 
     public var description: String {
