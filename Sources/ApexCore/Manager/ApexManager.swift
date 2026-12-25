@@ -215,7 +215,7 @@ public final class ApexManager: ApexFrameSink {
 
     /// Read every bolus record the pump holds, newest first. The records are the same as those of
     /// `readBolusHistory`, but the answer does not stop at ten: it is long, so it is asked only when
-    /// the short answer does not show the last record kept. Nil when no answer came, or fewer
+    /// the short answer does not lay over the records kept. Nil when no answer came, or fewer
     /// records came than the pump holds.
     public func readWholeBolusHistory() -> ApexJournalAnswer<ApexBolusRecord>? {
         guard let answer = readRecords(

@@ -5,8 +5,8 @@
 public enum JournalOverlay {
 
     /// `newOnTop` for records as the pump gave them: `answer` newest first, `kept` the bytes of the copy, oldest first.
-    public static func newOfFrames(_ answer: [ApexResponseFrame], kept: [[UInt8]]) -> Int? {
-        newOnTop(answer.map { $0.recordIdentity() }, kept: kept.map { ApexResponseFrame($0).recordIdentity() })
+    public static func newOfFrames(_ answer: [ApexResponseFrame], kept: [[UInt8]], atLeast: Int = 0) -> Int? {
+        newOnTop(answer.map { $0.recordIdentity() }, kept: kept.map { ApexResponseFrame($0).recordIdentity() }, atLeast: atLeast)
     }
 
     /// How many of `answer`'s records, newest first, are new above `kept`, the copy oldest first: the
@@ -18,11 +18,12 @@ public enum JournalOverlay {
     /// - Parameters:
     ///   - answer: identities of the answer's records, newest first, see `ApexResponseFrame.recordIdentity`
     ///   - kept: identities of the copy, oldest first
+    ///   - atLeast: how many are new by the count the pump names: two boluses of one minute and dose look the same
     /// - Returns: the count of new records, or nil when the answer cannot be laid over the copy
-    public static func newOnTop(_ answer: [[UInt8]], kept: [[UInt8]]) -> Int? {
+    public static func newOnTop(_ answer: [[UInt8]], kept: [[UInt8]], atLeast: Int = 0) -> Int? {
         if kept.isEmpty { return answer.count }
         let top = Array(kept.reversed())
-        for newCount in answer.indices {
+        for newCount in stride(from: atLeast, to: answer.count, by: 1) {
             let overlap = min(answer.count - newCount, top.count)
             if (0..<overlap).allSatisfy({ top[$0] == answer[newCount + $0] }) { return newCount }
         }

@@ -100,22 +100,39 @@ public final class BolusCells {
     }
 
     /// Lay `answer`, newest first, over the records the cells hold under the clock offset `offsetMs`, and
-    /// give each new record its cell.
+    /// give each new record its cell. The pump holds `recordCount` records, see `newIn`.
     ///
-    /// - Returns: the new records; nil when the cells hold no answer yet (the first answer is the whole journal,
-    ///   see `restart`), when the answer does not show the newest record kept, or the cells lost the newest
-    ///   record given: nothing is kept then
-    public func take(_ answer: [Answered], offsetMs: Int, nowMs: Int) -> Added? {
+    /// - Returns: the new records; nil when the answer does not lay over the cells, see `newIn`: nothing is kept then
+    public func take(_ answer: [Answered], recordCount: Int, offsetMs: Int, nowMs: Int) -> Added? {
+        guard let newCount = newIn(answer, recordCount: recordCount) else { return nil }
+        return keep(answer, newCount: newCount, past: false, offsetMs: offsetMs, nowMs: nowMs)
+    }
+
+    /// How many records of `answer` are new above the copy; nil when the answer does not lay over it, or no answer
+    /// was kept yet. The pump holds `recordCount` records: it only adds records, and drops the oldest ones only when
+    /// its journal is full. So a journal not full holds the copy and the new records, and nothing else. Over an empty
+    /// copy every record is new, and the answer must be the whole journal.
+    public func newIn(_ answer: [Answered], recordCount: Int) -> Int? {
         if readAtMs() == nil { return nil }
         let cells = journalCells()
         // The newest record given always has its cell: without it the base lost cells, and the records
         // above the ones left would be taken as new. The empty journal kept (see restart) has none to lose.
         if cells.last?.seq != topSeq() && journalFrom() <= topSeq() { return nil }
-        guard let newCount = JournalOverlay.newOfFrames(answer.map { $0.frame }, kept: cells.compactMap { $0.bytes }) else { return nil }
-        return keep(answer, newCount: newCount, past: false, offsetMs: offsetMs, nowMs: nowMs)
+        let full = recordCount >= Self.capacity && !cells.isEmpty
+        let grown = recordCount - cells.count
+        guard let newCount = JournalOverlay.newOfFrames(
+            answer.map { $0.frame }, kept: cells.compactMap { $0.bytes }, atLeast: full ? 0 : max(grown, 0)
+        ) else { return nil }
+        return full || newCount == grown ? newCount : nil
     }
 
-    /// Keep `answer` as the start of the journal read whole, see `WholeJournal`: its records are numbered anew above the cells.
+    /// True when the cells hold records of the journal the pump keeps now.
+    public func holdsRecords() -> Bool {
+        !(keptFrames() ?? []).isEmpty
+    }
+
+    /// Keep `answer` as the start of the journal read whole, see `WholeJournal` and `JournalFailure`: its records are
+    /// numbered anew above the cells.
     public func restart(_ answer: [Answered], offsetMs: Int, nowMs: Int) -> Added {
         store.putState(serial, Self.fromKey, String(topSeq() + 1))
         return keep(answer, newCount: answer.count, past: true, offsetMs: offsetMs, nowMs: nowMs)
@@ -148,26 +165,6 @@ public final class BolusCells {
     /// When the last answer was read; nil before the first.
     public func readAtMs() -> Int? {
         store.state(serial, Self.readAtKey).flatMap { Int($0) }
-    }
-
-    /// How many records the pump said its journal holds at the last answer kept; nil before the first.
-    public func recordCount() -> Int? {
-        store.state(serial, Self.countKey).flatMap { Int($0) }
-    }
-
-    /// The pump said its journal holds `count` records.
-    public func countSeen(_ count: Int) {
-        store.putState(serial, Self.countKey, String(count))
-    }
-
-    /// The moment of the newest record with a date that the cells hold; nil when they hold none.
-    public func newestDatedAtMs() -> Int? {
-        for cell in journalCells().reversed() {
-            guard let bytes = cell.bytes, let offset = cell.offsetMs,
-                  let record = ApexBolusRecord.decode(ApexResponseFrame(bytes)), !record.dateBroken else { continue }
-            return ApexClock.momentOf(record.clockSeconds, offset)
-        }
-        return nil
     }
 
     /// The records of the journal the pump keeps now, as it gave them, newest first. Nil before the first answer.
@@ -292,8 +289,6 @@ public final class BolusCells {
     public static let readAtKey = "bolusJournalReadAtMs"
     /// The number of the first record of the journal the pump keeps now.
     public static let fromKey = "bolusJournalFromSeq"
-    /// How many records the pump said its journal holds, see `recordCount`.
-    public static let countKey = "bolusJournalRecordCount"
     /// How many records the pump's journal holds.
     public static let capacity = 128
 

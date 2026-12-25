@@ -21,11 +21,14 @@ private func sum(_ rows: [HostWrite.Bolus]) -> Double {
 }
 
 /// Whole journal pictures through the real bolus journal: how many records moved, an answer that
-/// does not lay over the cells, a journal the pump starts over: it is read whole. Each test is one answer
+/// does not lay over the cells, the first journal of a pump: it is read whole. Each test is one answer
 /// of the pump after the past of ten records of 0.2 U, the newest a minute before two.
 final class JournalPicturesTests: XCTestCase {
 
     private let bench = JournalBench()
+
+    /// A pump the driver holds no records of.
+    private let first = JournalBench()
     private let acceptedAt = two * 1000 + 5_000
 
     override func setUpWithError() throws {
@@ -61,42 +64,42 @@ final class JournalPicturesTests: XCTestCase {
         stride(from: 9, through: 0, by: -1).map { at($0, raw) }
     }
 
-    func testNothingOfTheCellsNorInTheWholeJournalTheStartWritesOnlyWhatIsNewerThanTheNewestBolusInTheApp() throws {
-        bench.ours(acceptedAt, units: 0.5, deliveredUnits: 0.5)
-        bench.store.putState(bench.serial, BasalPeriodKeeper.statePeriod, "kept")
-        bench.thenWhole(tenNew(4))
-        bench.history.newestBolus = (two + 4 * 60) * 1000
-        XCTAssertTrue(try bench.settle(tenNew(4), dayRaw: 240))
+    func testTheFirstJournalOfAPumpTheStartWritesOnlyWhatIsNewerThanTheNewestBolusInTheApp() throws {
+        first.ours(acceptedAt, units: 0.5, deliveredUnits: 0.5)
+        first.store.putState(first.serial, BasalPeriodKeeper.statePeriod, "kept")
+        first.thenWhole(tenNew(4))
+        first.history.newestBolus = (two + 4 * 60) * 1000
+        XCTAssertTrue(try first.settle(tenNew(4), dayRaw: 240))
         // Records from a minute after the newest bolus in the app: minutes 5 to 9.
-        XCTAssertEqual(bench.rows().count, 5)
-        XCTAssertEqual(sum(bench.rows()), 0.5, accuracy: 1e-9)
-        XCTAssertTrue(bench.openCommands().isEmpty)
-        XCTAssertEqual(bench.store.state(bench.serial, BasalPeriodKeeper.statePeriod), "kept")
-        XCTAssertTrue(bench.notices().isEmpty)
+        XCTAssertEqual(first.rows().count, 5)
+        XCTAssertEqual(sum(first.rows()), 0.5, accuracy: 1e-9)
+        XCTAssertTrue(first.openCommands().isEmpty)
+        XCTAssertEqual(first.store.state(first.serial, BasalPeriodKeeper.statePeriod), "kept")
+        XCTAssertTrue(first.notices().isEmpty)
     }
 
     func testTheStartWritesFromTheLaterOfTheNewestBolusInTheAppAndTheTimeTheInsulinActs() throws {
-        bench.thenWhole(tenNew(4))
-        bench.history.newestBolus = (two + 2 * 60) * 1000
+        first.thenWhole(tenNew(4))
+        first.history.newestBolus = (two + 2 * 60) * 1000
         // Ten minutes of insulin up to a quarter past two: from five past two, later than a minute after the newest bolus.
-        bench.history.actsMs = 10 * 60_000
-        XCTAssertTrue(try bench.settle(tenNew(4), dayRaw: 240))
-        XCTAssertEqual(bench.rows().count, 5)
+        first.history.actsMs = 10 * 60_000
+        XCTAssertTrue(try first.settle(tenNew(4), dayRaw: 240))
+        XCTAssertEqual(first.rows().count, 5)
     }
 
     func testWhenTheAppCannotTellTheInsulinIsTakenToActFiveHours() throws {
-        bench.thenWhole(tenNew(4))
-        bench.history.actsMs = nil
+        first.thenWhole(tenNew(4))
+        first.history.actsMs = nil
         // Five hours ago is before every record: all ten go.
-        XCTAssertTrue(try bench.settle(tenNew(4), dayRaw: 240))
-        XCTAssertEqual(bench.rows().count, 10)
+        XCTAssertTrue(try first.settle(tenNew(4), dayRaw: 240))
+        XCTAssertEqual(first.rows().count, 10)
     }
 
     func testARecordOlderThanTheInsulinActsDoesNotGoToTheAppEvenWithNoBolusInTheApp() throws {
-        bench.thenWhole(tenNew(4))
-        bench.history.actsMs = 10 * 60_000
-        XCTAssertTrue(try bench.settle(tenNew(4), dayRaw: 240))
-        XCTAssertEqual(bench.rows().count, 5)
+        first.thenWhole(tenNew(4))
+        first.history.actsMs = 10 * 60_000
+        XCTAssertTrue(try first.settle(tenNew(4), dayRaw: 240))
+        XCTAssertEqual(first.rows().count, 5)
     }
 
     func testTenRecordsMovedInOneSpanNothingOfTheCopyTheWholeJournalIsReadTenRows() throws {
@@ -136,20 +139,6 @@ final class JournalPicturesTests: XCTestCase {
         XCTAssertEqual(bench.rows().count, 10)
     }
 
-    func testTheWholeJournalShowsNothingOfTheCellsEitherTheRecordsNewerThanTheAppGoToIt() throws {
-        bench.thenWhole(tenNew(3) + ten(minutesBeforeTwo: 100, raw: 5))
-        bench.history.newestBolus = (two - 60) * 1000
-        XCTAssertTrue(try bench.settle(tenNew(3), dayRaw: 260))
-        XCTAssertEqual(bench.rows().count, 10)
-        XCTAssertEqual(sum(bench.rows()), 0.75, accuracy: 1e-9)
-        bench.clearWritten()
-        // The next answer lays over them.
-        XCTAssertTrue(try bench.settle([at(11, 8)] + tenNew(3).prefix(9), dayRaw: 268))
-        XCTAssertEqual(bench.rows().count, 1)
-        XCTAssertEqual(try XCTUnwrap(bench.rows().first).amountUnits, 0.2, accuracy: 1e-9)
-        XCTAssertTrue(bench.notices().isEmpty)
-    }
-
     func testAnAnswerOfAnotherPictureTheWholeJournalLaysOverTheCellsAndIsSettled() throws {
         bench.ours(acceptedAt, units: 0.5, deliveredUnits: 0.5)
         bench.thenWhole([at(0, 20)] + ten())
@@ -184,36 +173,36 @@ final class JournalPicturesTests: XCTestCase {
         XCTAssertEqual(try XCTUnwrap(bench.rows().first).amountUnits, 0.5, accuracy: 1e-9)
     }
 
-    func testThePumpsJournalStartsOverWithOneRecordOursTheStartPairsIt() throws {
-        bench.ours(acceptedAt, units: 0.5, deliveredUnits: 0.5)
-        bench.thenWhole([at(0, 20)])
-        XCTAssertTrue(try bench.settle([at(0, 20)], dayRaw: 220))
-        XCTAssertEqual(bench.rows().count, 1)
-        let row = try XCTUnwrap(bench.rows().first)
+    func testTheFirstJournalOfAPumpHoldsOneRecordOursPairedOurs() throws {
+        first.ours(acceptedAt, units: 0.5, deliveredUnits: 0.5)
+        first.thenWhole([at(0, 20)])
+        XCTAssertTrue(try first.settle([at(0, 20)], dayRaw: 220))
+        XCTAssertEqual(first.rows().count, 1)
+        let row = try XCTUnwrap(first.rows().first)
         XCTAssertEqual(row.amountUnits, 0.5, accuracy: 1e-9)
         XCTAssertEqual(row.timestampMs, acceptedAt)
         XCTAssertEqual(row.type, "SMB")
-        XCTAssertTrue(bench.notices().isEmpty)
-        XCTAssertTrue(bench.openCommands().isEmpty)
+        XCTAssertTrue(first.notices().isEmpty)
+        XCTAssertTrue(first.openCommands().isEmpty)
     }
 
-    func testThePumpsJournalStartsOverWithTwoRecordsAndOurBolusOursPairedTheOtherWrittenAsItIs() throws {
-        bench.ours(acceptedAt, units: 0.5, deliveredUnits: 0.5)
-        bench.thenWhole([at(1, 12), at(0, 20)])
-        XCTAssertTrue(try bench.settle([at(1, 12), at(0, 20)], dayRaw: 232))
-        XCTAssertEqual(rounded(bench.rows().map { $0.amountUnits }), [0.5, 0.3])
-        XCTAssertEqual(bench.rows().first?.timestampMs, acceptedAt)
-        XCTAssertTrue(bench.notices().isEmpty)
+    func testTheFirstJournalOfAPumpHoldsTwoRecordsAndOurBolusOursPairedTheOtherWrittenAsItIs() throws {
+        first.ours(acceptedAt, units: 0.5, deliveredUnits: 0.5)
+        first.thenWhole([at(1, 12), at(0, 20)])
+        XCTAssertTrue(try first.settle([at(1, 12), at(0, 20)], dayRaw: 232))
+        XCTAssertEqual(rounded(first.rows().map { $0.amountUnits }), [0.5, 0.3])
+        XCTAssertEqual(first.rows().first?.timestampMs, acceptedAt)
+        XCTAssertTrue(first.notices().isEmpty)
     }
 
-    func testAfterTheJournalStartedOverWithOneRecordTheNextAnswerLaysOverIt() throws {
-        bench.thenWhole([at(0, 20)])
-        try bench.settle([at(0, 20)], dayRaw: 220)
-        bench.clearWritten()
-        bench.ours(acceptedAt + 60_000, units: 0.3, deliveredUnits: 0.3)
-        XCTAssertTrue(try bench.settle([at(1, 12), at(0, 20)], dayRaw: 232))
-        XCTAssertEqual(bench.rows().count, 1)
-        let row = try XCTUnwrap(bench.rows().first)
+    func testAfterTheFirstJournalOfOneRecordTheNextAnswerLaysOverIt() throws {
+        first.thenWhole([at(0, 20)])
+        try first.settle([at(0, 20)], dayRaw: 220)
+        first.clearWritten()
+        first.ours(acceptedAt + 60_000, units: 0.3, deliveredUnits: 0.3)
+        XCTAssertTrue(try first.settle([at(1, 12), at(0, 20)], dayRaw: 232))
+        XCTAssertEqual(first.rows().count, 1)
+        let row = try XCTUnwrap(first.rows().first)
         XCTAssertEqual(row.amountUnits, 0.3, accuracy: 1e-9)
         XCTAssertEqual(row.type, "SMB")
     }
@@ -665,38 +654,25 @@ final class RecordBoundsTests: XCTestCase {
     }
 }
 
-/// A pump whose bolus journal is empty answers with a count of 0: a state, and its first record is a new bolus.
+/// A new pump, whose bolus journal is empty, answers with a count of 0: a state, and its first record is a new bolus.
 final class EmptyJournalTests: XCTestCase {
 
     private let bench = JournalBench()
-
-    func testThePumpSaysItsJournalIsEmptySoonAfterTheCellsWereLaidOverWaitedOut() throws {
-        try bench.past(ten(), dayRaw: 80)
-        bench.thenWhole([])
-        XCTAssertFalse(try bench.settle([], dayRaw: 80, recordCount: 0))
-        // The records that come back are not new.
-        XCTAssertTrue(try bench.settle([at(1, 8)] + ten().prefix(9), dayRaw: 88))
-        XCTAssertEqual(bench.rows().count, 1)
-        XCTAssertEqual(try XCTUnwrap(bench.rows().first).amountUnits, 0.2, accuracy: 1e-9)
-    }
-
-    func testCellsLostFromTheBaseAnErrorOfTheDriver() throws {
-        try bench.past(ten(), dayRaw: 80)
-        // The answer is not laid over what is left, and the pump holds no fewer records.
-        let cells = bench.store.cells(bench.serial).filter { $0.seq != nil }.sorted { ($0.seq ?? 0) < ($1.seq ?? 0) }
-        bench.store.dropCells(bench.serial, cells.suffix(3).map { $0.id })
-        bench.thenWhole([at(1, 8)] + ten(), recordCount: BolusCells.capacity)
-        XCTAssertThrowsError(try bench.settle([at(1, 8)] + ten().prefix(9), dayRaw: 88)) { error in
-            XCTAssertTrue(error is CodeFaultError)
-        }
-        XCTAssertTrue(bench.rows().isEmpty)
-    }
 
     func testAnEmptyJournalIsSettledWithNothingAndTheFirstRecordAfterItIsWrittenAsABolus() throws {
         bench.thenWhole([])
         XCTAssertTrue(try bench.settle([], dayRaw: 0, recordCount: 0))
         XCTAssertTrue(bench.rows().isEmpty)
         XCTAssertTrue(try bench.settle([at(0, 12)], dayRaw: 12))
+        XCTAssertEqual(bench.rows().count, 1)
+        XCTAssertEqual(try XCTUnwrap(bench.rows().first).amountUnits, 0.3, accuracy: 1e-9)
+    }
+
+    func testOldRecordsComeIntoTheEmptyJournalWithANewOneOnlyTheNewOneIsWritten() throws {
+        bench.thenWhole([])
+        XCTAssertTrue(try bench.settle([], dayRaw: 0, recordCount: 0))
+        let old = (0..<9).map { bolusRecord(two - 48 * 3600 - $0 * 300, 8, 8) }
+        XCTAssertTrue(try bench.settle([at(0, 12)] + old, dayRaw: 12))
         XCTAssertEqual(bench.rows().count, 1)
         XCTAssertEqual(try XCTUnwrap(bench.rows().first).amountUnits, 0.3, accuracy: 1e-9)
     }

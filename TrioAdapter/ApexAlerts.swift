@@ -59,6 +59,23 @@ final class ApexAlerts: ApexNotifier {
         show("\(notice.kind.rawValue)-\(notice.atMs)", title: "Apex: bolus account", body: body, urgent: false)
     }
 
+    /// The bolus journal of the pump failed: the three numbers, see `HostWrite.JournalFailed`. Numbers that match need no alarm.
+    func journalFailed(_ failed: HostWrite.JournalFailed) {
+        let since = DateFormatter.localizedString(from: ApexHostRows.date(failed.fromMs), dateStyle: .short, timeStyle: .short)
+        let ours = String(format: "%.3f", failed.oursUnits)
+        let journal = String(format: "%.3f", failed.journalUnits)
+        let statistics = failed.statisticsUnits.map { String(format: "%.3f U", $0) } ?? "unknown"
+        let outcome = failed.match
+            ? "The numbers match, the loop goes on. Check the boluses."
+            : "The numbers do not match, IOB may be wrong. Check the treatments and correct them by hand if needed."
+        show(
+            "journalFailed-\(failed.atMs)", title: "Apex: the pump's bolus journal failed",
+            body: "Records in it are lost or changed. Since \(since): boluses of the app \(ours) U, the pump's journal \(journal) U, " +
+                "its statistics \(statistics). \(outcome) Send the log to the developer.",
+            urgent: !failed.match
+        )
+    }
+
     /// The bolus account could not be settled: the app has no way to open its loop from a pump, so the
     /// kit takes no insulin command until the user has read this alert.
     func accountOpened() {

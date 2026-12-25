@@ -22,6 +22,7 @@ final class ApexHostRows: HostCarrier, HostHistory {
     /// The pump accepted our bolus: its first row was handed over.
     var onBolusAccepted: (() -> Void)?
     var onNotice: ((HostWrite.Notice) -> Void)?
+    var onJournalFailed: ((HostWrite.JournalFailed) -> Void)?
     var onOpenLoop: (() -> Void)?
     /// The basal rate of the pump's schedule now, U/h: a temporary basal in percent is of this rate.
     var scheduledRate: () -> Double = { 0.0 }
@@ -47,6 +48,7 @@ final class ApexHostRows: HostCarrier, HostHistory {
         case let .stopTbr(stop): _ = tbrStopped(serial: serial, endAtMs: stop.endMs)
         case let .notice(notice): onNotice?(notice)
         case let .refill(refill): self.refill(refill)
+        case let .journalFailed(failed): onJournalFailed?(failed)
         case .openLoop: onOpenLoop?()
         }
     }

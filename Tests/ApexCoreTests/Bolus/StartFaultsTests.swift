@@ -222,8 +222,7 @@ final class StartFaultsTests: XCTestCase {
     }
 }
 
-/// A journal that does not lay over the cells is new when the pump holds fewer records than it did, or when
-/// every record is newer than the cells: the pump wrote more boluses than its journal holds since the last read.
+/// The first journal of a pump, read whole: the driver holds no records of it yet.
 final class WholeJournalTests: XCTestCase {
 
     private let bench = JournalBench()
@@ -234,39 +233,10 @@ final class WholeJournalTests: XCTestCase {
     /// A record of yesterday, 02.11 18:00, 0.2 U: with it the journal holds today whole.
     private let yesterday = bolusRecord(two - 20 * 3600, 8, 8)
 
-    func testThePumpHoldsFewerRecordsThanBeforeItsJournalStartedAnewItsRecordsAreNew() throws {
-        try bench.past(JournalBench.ten(), dayRaw: 80)
-        bench.thenWhole(others)
-        XCTAssertTrue(try bench.settle(others, dayRaw: 92))
-        XCTAssertEqual(bench.rows().count, 3)
-        XCTAssertEqual(bench.rows().reduce(0.0) { $0 + $1.amountUnits }, 0.3, accuracy: 1e-9)
-    }
-
-    func testTheJournalDoesNotLayOverTheCellsAndThePumpHoldsAsManyRecordsAnErrorOfTheDriverNothingIsWritten() throws {
-        try bench.past(JournalBench.ten(), dayRaw: 80)
-        let tenOthers = others + JournalBench.ten(minutesBeforeTwo: 30).prefix(7)
-        bench.thenWhole(tenOthers, recordCount: BolusCells.capacity)
-        XCTAssertThrowsError(try bench.settle(tenOthers, dayRaw: 92))
-        XCTAssertTrue(bench.rows().isEmpty)
-    }
-
-    func testMoreBolusesThanTheJournalHoldsSinceTheLastReadEveryRecordNewerThanTheCellsAllNew() throws {
-        try bench.past(JournalBench.ten(), dayRaw: 80)
-        let capacity = BolusCells.capacity
-        let all = stride(from: capacity, through: 1, by: -1).map { bolusRecord(two + 6 * $0, 4, 4) }
-        bench.thenWhole(all, recordCount: capacity)
-        XCTAssertTrue(try bench.settle(Array(all.prefix(10)), dayRaw: 80 + 4 * capacity, recordCount: capacity))
-        XCTAssertEqual(bench.rows().count, capacity)
-        XCTAssertFalse(bench.written.contains(.openLoop))
-        bench.clearWritten()
-        // The next answer lays over them.
-        XCTAssertTrue(try bench.settle([at(14, 8)] + all.prefix(9), dayRaw: 88 + 4 * capacity, recordCount: capacity))
-        XCTAssertEqual(bench.rows().count, 1)
-        XCTAssertEqual(try XCTUnwrap(bench.rows().first).amountUnits, 0.2, accuracy: 1e-9)
-    }
-
     /// The journal of `records` read whole with the statistics: today 03.11 at `todayRaw`, the closed day 02.11 at `closedRaw`.
-    private func wholeJournal(_ records: [BolusCells.Answered], todayRaw: Int, closedRaw: Int, allDays: Bool) throws -> Bool {
+    private func wholeJournal(
+        _ records: [BolusCells.Answered], todayRaw: Int, closedRaw: Int, allDays: Bool, on bench: JournalBench
+    ) throws -> Bool {
         bench.thenWhole(records)
         let days = ApexJournalAnswer(
             [JournalBench.day(bolusRaw: todayRaw, dayOfMonth: 3, index: 0), JournalBench.day(bolusRaw: closedRaw, dayOfMonth: 2, index: 1)],
@@ -275,29 +245,25 @@ final class WholeJournalTests: XCTestCase {
         return try bench.settleWith(records, days: days, nowMs: benchNowMs, allDays: allDays)
     }
 
-    private func closedDayKept() -> Double {
+    private func closedDayKept(_ bench: JournalBench) -> Double {
         let kept = StatisticsDays(bench.store, bench.serial).kept()
         return kept.count > 1 ? kept[1].bolusUnits : -1.0
     }
 
-    func testTheJournalReadWholeAtAHeartbeatKeepsTheClosedDaysOfTheCopyTheStartTakesThem() throws {
-        bench.history.newestBolus = nil
-        XCTAssertTrue(try wholeJournal(others + [yesterday], todayRaw: 12, closedRaw: 40, allDays: true))
-        XCTAssertEqual(closedDayKept(), 1.0, accuracy: 1e-9)
-        // The pump started its journal anew: two records, fewer than four; one of yesterday keeps 02.11 in the copy.
-        // Today is whole in the journal, so its records sum to its bolus field.
-        let lateYesterday = bolusRecord(two - 19 * 3600, 8, 8)
-        XCTAssertTrue(try wholeJournal([at(11, 16), lateYesterday], todayRaw: 16, closedRaw: 99, allDays: false))
-        XCTAssertEqual(closedDayKept(), 1.0, accuracy: 1e-9)
-        bench.store.putState(bench.serial, BolusCells.countKey, "5")
-        XCTAssertTrue(try wholeJournal([at(12, 20), lateYesterday], todayRaw: 20, closedRaw: 99, allDays: true))
-        XCTAssertEqual(closedDayKept(), 2.475, accuracy: 1e-9)
+    func testTheFirstJournalOfAPumpThatHadNoneKeepsTheClosedDaysOfTheCopyTheStartTakesThem() throws {
+        for (allDays, closedUnits) in [(false, 1.0), (true, 2.475)] {
+            let fresh = JournalBench()
+            XCTAssertTrue(try wholeJournal([], todayRaw: 0, closedRaw: 40, allDays: true, on: fresh))
+            // The records do not sum to the move of today: they are taken as the first journal.
+            XCTAssertTrue(try wholeJournal(others + [yesterday], todayRaw: 12, closedRaw: 99, allDays: allDays, on: fresh))
+            XCTAssertEqual(closedDayKept(fresh), closedUnits, accuracy: 1e-9)
+        }
     }
 
     func testOurBolusWithNoRecordInTheJournalReadWholeTheFieldOfItsDayDidNotMoveByItNothingTheUserIsTold() throws {
         bench.history.newestBolus = nil
         bench.ours(two * 1000 + 10 * 60_000, units: 0.5, deliveredUnits: 0.0, seen: false)
-        XCTAssertTrue(try wholeJournal(others + [yesterday], todayRaw: 12, closedRaw: 40, allDays: true))
+        XCTAssertTrue(try wholeJournal(others + [yesterday], todayRaw: 12, closedRaw: 40, allDays: true, on: bench))
         let ours = bench.rows().filter { $0.tempId != nil }
         XCTAssertEqual(ours.count, 1)
         XCTAssertEqual(try XCTUnwrap(ours.first).amountUnits, 0.0, accuracy: 1e-9)
@@ -308,7 +274,7 @@ final class WholeJournalTests: XCTestCase {
     func testOurBolusWithNoRecordInTheJournalReadWholeTheFieldOfItsDayHoldsItItStaysNothingToTell() throws {
         bench.history.newestBolus = nil
         bench.ours(two * 1000 + 10 * 60_000, units: 0.5, deliveredUnits: 0.0, seen: false)
-        XCTAssertTrue(try wholeJournal(others + [yesterday], todayRaw: 32, closedRaw: 40, allDays: true))
+        XCTAssertTrue(try wholeJournal(others + [yesterday], todayRaw: 32, closedRaw: 40, allDays: true, on: bench))
         XCTAssertFalse(bench.rows().contains { $0.tempId != nil })
         XCTAssertTrue(bench.notices().isEmpty)
         XCTAssertTrue(bench.openCommands().isEmpty)

@@ -1,10 +1,10 @@
 /// The one reconciliation of boluses, at the heartbeat with no bolus running. The answer is laid over the
-/// cells, see `BolusCells`; one that does not lay over them is read whole, see `WholeJournal`. Each new
-/// record is paired with our bolus, see `BolusAccount.pair`, and the rows must sum to the move of the bolus
-/// field of the statistics. A record that looks sound goes as it is, ours or another's; a difference goes
-/// only to faulty records, see `FaultyCell.suspicion`, and to our boluses whose end was not seen whole. What
-/// none can take draws a line, see `MismatchLine`. The cells are filled with what went in and whether the row
-/// is in the host app.
+/// cells, see `BolusCells`; one that does not lay over them is read whole, see `WholeJournal`. A whole journal
+/// that does not lay over them either is a failure of the pump, see `JournalFailure`. Each new record is paired
+/// with our bolus, see `BolusAccount.pair`, and the rows must sum to the move of the bolus field of the
+/// statistics. A record that looks sound goes as it is, ours or another's; a difference goes only to faulty
+/// records, see `FaultyCell.suspicion`, and to our boluses whose end was not seen whole. What none can take
+/// draws a line, see `MismatchLine`. The cells are filled with what went in and whether the row is in the host app.
 public final class BolusReconciliation {
 
     private let log: ApexLog
@@ -14,6 +14,7 @@ public final class BolusReconciliation {
     private let reservoirNow: () -> Double?
     private let trace: ApexTrace
     private let table: WholeJournal
+    private let failure: JournalFailure
 
     /// - Parameters:
     ///   - readWhole: reads the whole bolus journal, see `WholeJournal`
@@ -30,10 +31,12 @@ public final class BolusReconciliation {
         self.reservoirNow = reservoirNow
         self.trace = trace
         table = WholeJournal(log, store, readWhole: readWhole, carrier, history, trace)
+        failure = JournalFailure(log, store, trace)
     }
 
     /// What the reconciliation made: the rows and notices, and what each line of the span came to. `told`: the
-    /// line drawn, see `MismatchLine`; it is told only once the reconciliation is kept, see `Reconciliation`.
+    /// line drawn, see `MismatchLine`, or the failure of the journal, see `JournalFailure`; it is told only once the
+    /// reconciliation is kept, see `Reconciliation`.
     public struct Settled {
 
         public let writes: [HostWrite]
@@ -106,7 +109,7 @@ public final class BolusReconciliation {
     /// read after it, and write the rows. Nil when nothing is kept: the next answer shows the same records.
     /// `allDays`: the first reconciliation since the app started, the closed days of `days` were checked and are taken.
     ///
-    /// - Throws: `CodeFaultError` when the journal cannot be what the pump holds, see `WholeJournal.check`
+    /// - Throws: `CodeFaultError` when the store refuses what the reconciliation keeps
     public func settle(
         _ serial: String, _ answer: ApexJournalAnswer<ApexBolusRecord>, days: ApexJournalAnswer<ApexDailyRecord>,
         offsetMs: Int, nowMs: Int, comparedAtMs: Int? = nil, allDays: Bool = false
@@ -117,48 +120,51 @@ public final class BolusReconciliation {
         }
         // The rows go to the app inside the transaction: cut short, the next answer writes them again over themselves.
         return try store.transaction {
-            try settleRows(serial, answer, days: days, offsetMs: offsetMs, nowMs: nowMs, comparedAtMs: comparedAtMs ?? nowMs, allDays: allDays)
+            settleRows(serial, answer, days: days, offsetMs: offsetMs, nowMs: nowMs, comparedAtMs: comparedAtMs ?? nowMs, allDays: allDays)
         }
     }
 
     private func settleRows(
         _ serial: String, _ answer: ApexJournalAnswer<ApexBolusRecord>, days: ApexJournalAnswer<ApexDailyRecord>,
         offsetMs: Int, nowMs: Int, comparedAtMs: Int, allDays: Bool
-    ) throws -> Settled? {
+    ) -> Settled? {
         let journal = BolusCells(store, serial)
         let account = BolusAccount(store, serial)
         let reservoir = reservoirUnits(serial)
         let anyMove = BolusGate(store, serial).bolusMovedSinceKept(days)
         let moved = anyMove.flatMap { usable($0, reservoir) ? $0 : nil }
+        func first(_ whole: ApexJournalAnswer<ApexBolusRecord>) -> Settled {
+            table.settle(
+                serial, journal, whole, days: days, offsetMs: offsetMs, nowMs: nowMs, notBeforeMs: notBeforeMs(),
+                reservoir: reservoir, comparedAtMs: comparedAtMs, allDays: allDays, bound: { inBounds($0, reservoir) }
+            )
+        }
+        if journal.readAtMs() == nil {
+            guard let whole = table.read(serial) else { return nil }
+            return first(whole)
+        }
+        func lays(_ read: ApexJournalAnswer<ApexBolusRecord>) -> Bool {
+            journal.newIn(BolusCells.boluses(read), recordCount: read.recordCount) != nil
+        }
+        // More records came than one answer carries: the whole journal lays over the cells, and is reconciled as usual.
+        guard let laying = lays(answer) ? answer : table.readUntilLaid(serial, lays: lays) else { return nil }
+        if journal.holdsRecords() {
+            if !lays(laying) {
+                return failure.settle(serial, journal, laying, days: days, offsetMs: offsetMs, nowMs: nowMs, comparedAtMs: comparedAtMs)
+            }
+        } else if !lays(laying) || !JournalFailure.same(laying.entries.reduce(0.0) { $0 + $1.record.totalDeliveredUnits }, anyMove) {
+            // Anything lays over the empty journal of a new pump: records the statistics did not move by may be old ones.
+            return first(laying)
+        }
         // Our bolus is held against the statistics: with none read, nothing is laid and the next heartbeat tries.
-        if anyMove == nil && journal.readAtMs() != nil && !account.openActions().isEmpty {
+        if anyMove == nil && !account.openActions().isEmpty {
             log.warn("Apex: a bolus of ours waits and no statistics came to hold it against: nothing is settled, the next heartbeat tries")
             return nil
         }
-        func laid(_ read: ApexJournalAnswer<ApexBolusRecord>) -> BolusCells.Added? {
-            journal.take(BolusCells.boluses(read), offsetMs: offsetMs, nowMs: nowMs)
-        }
-        var count = answer.recordCount
-        let added: BolusCells.Added
-        if let short = laid(answer) {
-            added = short
-        } else {
-            guard let whole = table.read(serial) else { return nil }
-            count = whole.recordCount
-            // More records came than one answer carries: the whole journal lays over the cells, and is reconciled as usual.
-            if let long = laid(whole) {
-                added = long
-            } else {
-                if table.emptyTooSoon(journal, whole, nowMs: nowMs) { return nil }
-                try table.check(journal, whole, offsetMs: offsetMs)
-                journal.countSeen(count)
-                return table.settle(
-                    serial, journal, whole, days: days, offsetMs: offsetMs, nowMs: nowMs, notBeforeMs: notBeforeMs(),
-                    reservoir: reservoir, comparedAtMs: comparedAtMs, allDays: allDays, bound: { inBounds($0, reservoir) }
-                )
-            }
-        }
-        journal.countSeen(count)
+        guard let added = journal.take(
+            BolusCells.boluses(laying), recordCount: laying.recordCount, offsetMs: offsetMs, nowMs: nowMs
+        ) else { return nil }
+        failure.over(serial)
         let keys = journal.keys()
         func suspicion(_ record: JournalEntry) -> FaultyCell.Suspicion {
             guard let bolus = ApexBolusRecord.decode(record.frame) else { return .faulty }

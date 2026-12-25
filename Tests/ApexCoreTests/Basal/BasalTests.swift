@@ -610,12 +610,12 @@ final class ApexClockTests: XCTestCase {
         XCTAssertEqual(first.records.map { $0.atMs }, [recordMs(11, 30, plus8)])
         // The phone moves to +9. The pump still stands in +8 and stamps a bolus 12:02. The tick that will write
         // the clock reads the journal first, still under +8, and then writes the clock with the journal counted at two.
-        let read = try XCTUnwrap(journal.take([record(12, 2, 25), record(11, 30, 20)], offsetMs: plus8, nowMs: wallMs(13, 3) - plus9))
+        let read = try XCTUnwrap(journal.take([record(12, 2, 25), record(11, 30, 20)], recordCount: 2, offsetMs: plus8, nowMs: wallMs(13, 3) - plus9))
         XCTAssertEqual(read.records.map { $0.atMs }, [recordMs(12, 2, plus8)])
         written(plus9, wallMs(13, 3) - plus9, "phone time changed", 2)
         // The next read, under +9: a 13:10 record (number 3, after the write); the record before it (number 2) keeps +8.
         let next = try XCTUnwrap(journal.take(
-            [record(13, 10, 30), record(12, 2, 25), record(11, 30, 20)], offsetMs: plus9, nowMs: wallMs(13, 12) - plus9
+            [record(13, 10, 30), record(12, 2, 25), record(11, 30, 20)], recordCount: 3, offsetMs: plus9, nowMs: wallMs(13, 12) - plus9
         ))
         XCTAssertEqual(next.records.map { $0.seq }, [3])
         XCTAssertEqual(next.records.map { $0.atMs }, [recordMs(13, 10, plus9)])

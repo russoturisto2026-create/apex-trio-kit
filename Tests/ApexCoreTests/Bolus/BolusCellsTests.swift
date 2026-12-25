@@ -103,7 +103,7 @@ final class BolusKeyTests: XCTestCase {
     func testARecordLaidOverTheCellsLaterKeepsTheKeyItWouldHaveFromAWholeJournal() throws {
         let cells = BolusCells(MemoryStore(), serial)
         _ = cells.restart(Array(journalOf(10).dropFirst(1)), offsetMs: 0, nowMs: nowMs)
-        let added = try XCTUnwrap(cells.take(journalOf(10), offsetMs: 0, nowMs: nowMs))
+        let added = try XCTUnwrap(cells.take(journalOf(10), recordCount: 10, offsetMs: 0, nowMs: nowMs))
         XCTAssertEqual(added.records.count, 1)
         XCTAssertEqual(cells.keys()[added.records[0].seq], keysOf(journalOf(10))[tenOClock + 59])
     }
@@ -209,6 +209,11 @@ final class BolusCellsTests: XCTestCase {
         (1...count).map { bolusRecord(tenOClock - $0 * 60, 20, 20) }
     }
 
+    /// `answer` of a pump that holds `recordCount` records, laid over the cells.
+    private func take(_ answer: [BolusCells.Answered], recordCount: Int? = nil) -> BolusCells.Added? {
+        cells.take(answer, recordCount: recordCount ?? answer.count, offsetMs: 0, nowMs: nowMs)
+    }
+
     /// A record stamped in the minute of `utcMs` under the clock offset `offsetMs`.
     private func stamped(at utcMs: Int, offsetMs: Int) -> BolusCells.Answered {
         bolusRecord(floorDiv(utcMs + offsetMs, 1000) / 60 * 60, 20, 20)
@@ -261,8 +266,8 @@ final class BolusCellsTests: XCTestCase {
         _ = cells.restart(past(3), offsetMs: 0, nowMs: nowMs)
         // The pump holds it so: asked 0.5 U, delivered 0. A flicker never comes here, it is read again, see BrokenRecord.
         let held = [bolusRecord(tenOClock, 20, 0)] + past(3)
-        XCTAssertEqual(try XCTUnwrap(cells.take(held, offsetMs: 0, nowMs: nowMs)).records.map { $0.seq }, [4])
-        let next = try XCTUnwrap(cells.take([bolusRecord(tenOClock + 60, 20, 20)] + held, offsetMs: 0, nowMs: nowMs))
+        XCTAssertEqual(try XCTUnwrap(take(held)).records.map { $0.seq }, [4])
+        let next = try XCTUnwrap(take([bolusRecord(tenOClock + 60, 20, 20)] + held))
         XCTAssertEqual(next.records.map { $0.seq }, [5])
     }
 
@@ -273,8 +278,8 @@ final class BolusCellsTests: XCTestCase {
         bytes[7] = 0
         bytes[8] = 0
         let held = [BolusCells.Answered(ApexResponseFrame(bytes), 0)] + past(3)
-        XCTAssertEqual(try XCTUnwrap(cells.take(held, offsetMs: 0, nowMs: nowMs)).records.map { $0.seq }, [4])
-        let next = try XCTUnwrap(cells.take([bolusRecord(tenOClock + 60, 20, 20)] + held, offsetMs: 0, nowMs: nowMs))
+        XCTAssertEqual(try XCTUnwrap(take(held)).records.map { $0.seq }, [4])
+        let next = try XCTUnwrap(take([bolusRecord(tenOClock + 60, 20, 20)] + held))
         XCTAssertEqual(next.records.map { $0.seq }, [5])
     }
 
@@ -282,7 +287,7 @@ final class BolusCellsTests: XCTestCase {
         _ = cells.restart(past(2), offsetMs: 0, nowMs: nowMs)
         let action = BolusAccount(store, serial).commandAccepted(acceptedAtMs: tenOClock * 1000 + 5_000, units: 0.5, type: "SMB").action
         let answer = [bolusRecord(tenOClock + 60, 40, 40), bolusRecord(tenOClock, 20, 20)] + past(2)
-        let added = try XCTUnwrap(cells.take(answer, offsetMs: 0, nowMs: nowMs))
+        let added = try XCTUnwrap(take(answer))
         let ours = added.records[0]
         let foreign = added.records[1]
         cells.settled([
@@ -298,7 +303,7 @@ final class BolusCellsTests: XCTestCase {
         XCTAssertFalse(mine.open)
         XCTAssertEqual(kept.first { $0.seq == foreign.seq }?.units, 1.0)
         // The record still lays the next answer over: it sits in our cell now.
-        XCTAssertEqual(try XCTUnwrap(cells.take(answer, offsetMs: 0, nowMs: nowMs)).records.count, 0)
+        XCTAssertEqual(try XCTUnwrap(take(answer)).records.count, 0)
     }
 
     func testTheCellsKeepAsManyRecordsAsThePumpsJournalHolds() throws {
@@ -308,13 +313,13 @@ final class BolusCellsTests: XCTestCase {
         cells.prune(capacity: 3)
         // Records 1 and 2 are three or more below the newest, 5; our cell with no record stands after 5 and stays.
         XCTAssertEqual(store.cells(serial).map { $0.seq }, [3, 4, 5, nil])
-        _ = try XCTUnwrap(cells.take([bolusRecord(tenOClock + 60, 20, 20), bolusRecord(tenOClock, 20, 20)] + past(5), offsetMs: 0, nowMs: nowMs))
+        _ = try XCTUnwrap(take([bolusRecord(tenOClock + 60, 20, 20), bolusRecord(tenOClock, 20, 20)] + past(5), recordCount: BolusCells.capacity))
         cells.prune(capacity: 3)
         // Our cell stands after 5, the place its record would have had: it goes with 5.
         XCTAssertEqual(store.cells(serial).map { $0.seq }, [5, nil, 6, 7])
-        _ = try XCTUnwrap(cells.take(
+        _ = try XCTUnwrap(take(
             [bolusRecord(tenOClock + 120, 20, 20), bolusRecord(tenOClock + 60, 20, 20), bolusRecord(tenOClock, 20, 20)] + past(5),
-            offsetMs: 0, nowMs: nowMs
+            recordCount: BolusCells.capacity
         ))
         cells.prune(capacity: 3)
         XCTAssertEqual(store.cells(serial).map { $0.seq }, [6, 7, 8])
@@ -324,7 +329,7 @@ final class BolusCellsTests: XCTestCase {
         _ = cells.restart(past(5), offsetMs: 0, nowMs: nowMs)
         _ = cells.restart([bolusRecord(tenOClock + 600, 20, 20)], offsetMs: 0, nowMs: nowMs)
         XCTAssertEqual(cells.keptFrames()?.count, 1)
-        let added = try XCTUnwrap(cells.take([bolusRecord(tenOClock + 660, 20, 20), bolusRecord(tenOClock + 600, 20, 20)], offsetMs: 0, nowMs: nowMs))
+        let added = try XCTUnwrap(take([bolusRecord(tenOClock + 660, 20, 20), bolusRecord(tenOClock + 600, 20, 20)]))
         XCTAssertEqual(added.records.count, 1)
     }
 

@@ -79,6 +79,7 @@ final class ApexPumpManager: DeviceManager {
         rows.emit = { [weak self] in self?.hand($0) }
         rows.onBolusAccepted = { [weak self] in self?.bolusAccepted() }
         rows.onNotice = { [weak self] in self?.alerts.notice($0) }
+        rows.onJournalFailed = { [weak self] in self?.alerts.journalFailed($0) }
         rows.onOpenLoop = { [weak self] in
             self?.settings.update { $0.accountOpen = true }
             self?.alerts.accountOpened()

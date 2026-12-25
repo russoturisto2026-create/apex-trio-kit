@@ -1,8 +1,7 @@
-/// The bolus journal read whole: of a pump whose cells are empty, that started its journal anew, or
-/// whose records are all newer than the cells, see `check`. Its records become cells above the ones kept, each
-/// at its own stamp. A faulty record (one the pump cannot have written, or stamped before a record below it
-/// with no zone move between) stands in the middle of the window between the sound records around it, so that
-/// the insulin stays where it went in.
+/// The bolus journal read whole: the first journal of a pump the driver holds no records of. Its records become
+/// cells, each at its own stamp. A faulty record (one the pump cannot have written, or stamped before a record
+/// below it with no zone move between) stands in the middle of the window between the sound records around it,
+/// so that the insulin stays where it went in.
 ///
 /// The days are held against the bolus field of the statistics, see `WholeJournalDays`: today, and yesterday when
 /// it holds a record the host app gets, each when the journal holds it whole. What the sound records of the day
@@ -43,40 +42,22 @@ public final class WholeJournal {
         readWhole(serial)
     }
 
-    /// The pump says its whole journal is empty while the cells hold records laid over less than
-    /// `emptyHoldMs` ago: not a memory wiped but an answer to wait out. Nothing is settled or kept, the
-    /// cells stay, and the records that come back lay over them. Past that time the journal starts anew.
-    public func emptyTooSoon(_ journal: BolusCells, _ whole: ApexJournalAnswer<ApexBolusRecord>, nowMs: Int) -> Bool {
-        if !whole.empty || (journal.keptFrames() ?? []).isEmpty { return false }
-        guard let laidAtMs = journal.readAtMs() else { return false }
-        if nowMs - laidAtMs >= Self.emptyHoldMs { return false }
-        log.warn("Apex: the pump says its bolus journal is empty, the cells were laid over at \(laidAtMs): nothing is settled, the next heartbeat reads again")
-        trace.event(.state, "bolus_journal_empty_held", ["laid": laidAtMs])
-        return true
-    }
-
-    /// A journal that does not lay over the cells is taken whole as new when the cells are empty (the first
-    /// answer of this pump), when the pump holds fewer records than it did (it started its journal anew), or
-    /// when every dated record is newer than the cells under the clock offset `offsetMs`: the pump wrote more
-    /// boluses than its journal holds since the last read, and the older ones are gone from it. Records do
-    /// not change and a flicker is read again, so any other answer is an error of the driver: it breaks the
-    /// reconciliation, nothing is kept and the user is told, see `CodeFault`. Returns when `whole` is new.
-    public func check(_ journal: BolusCells, _ whole: ApexJournalAnswer<ApexBolusRecord>, offsetMs: Int) throws {
-        if journal.readAtMs() == nil { return }
-        let before = journal.recordCount()
-        if let before, whole.recordCount < before {
-            log.warn("Apex: the pump holds \(whole.recordCount) bolus records, \(before) before: its journal started anew")
-            return
+    /// The whole journal read until it `lays` over the cells, `ReadRule.reads` times at most. The pump can name a wrong
+    /// count of its records once, so one read is not enough to say that its journal failed: only the same answer at
+    /// every read is returned as it is, see `JournalFailure`. Nil when a read got no answer or the reads differ: the
+    /// next heartbeat tries again.
+    func readUntilLaid(_ serial: String, lays: (ApexJournalAnswer<ApexBolusRecord>) -> Bool) -> ApexJournalAnswer<ApexBolusRecord>? {
+        var last: ApexJournalAnswer<ApexBolusRecord>?
+        for _ in 0..<ReadRule.reads {
+            guard let whole = read(serial) else { return nil }
+            if lays(whole) { return whole }
+            if let last, !BrokenRecord.sameAnswer(last, whole) {
+                log.warn("Apex: the whole bolus journal does not lay over the cells and changes from read to read: nothing is settled, the next heartbeat reads again")
+                return nil
+            }
+            last = whole
         }
-        let keptMs = journal.newestDatedAtMs()
-        let oldestMs = whole.entries.filter { !$0.record.dateBroken }.map { ApexClock.momentOf($0.record.clockSeconds, offsetMs) }.min()
-        guard let keptMs, let oldestMs, oldestMs > keptMs else {
-            throw CodeFaultError(
-                "the whole bolus journal, \(whole.recordCount) records, does not lay over the cells and the pump held " +
-                    "\(before.map { "\($0)" } ?? "an unknown count of") records before"
-            )
-        }
-        log.warn("Apex: every bolus record is newer than the cells: more boluses than the journal holds came since the last read")
+        return last
     }
 
     /// Make the cells anew from `whole`, the whole journal, freshen the copy of the statistics with `days`
@@ -260,11 +241,6 @@ public final class WholeJournal {
         }
         return lines
     }
-
-    /// How long a whole journal the pump says is empty is waited out, see `emptyTooSoon`. A wiped journal needs
-    /// no hurry: once the insulin of its boluses no longer acts, nothing of it counts. An empty answer before
-    /// that may be a passing state of the pump, and taking it would lay the old records over again as new.
-    public static let emptyHoldMs = 5 * ApexClock.hourMs
 
     /// How long insulin acts while the app cannot tell it: five hours.
     private static let actsMs = 5 * 60 * 60_000

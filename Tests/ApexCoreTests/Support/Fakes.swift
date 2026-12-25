@@ -156,6 +156,9 @@ final class JournalBench {
     private var told: [HostWrite] = []
     private var whole: [ApexJournalAnswer<ApexBolusRecord>] = []
 
+    /// The pump holds a full journal, of which the answers show the newest records, see `past`.
+    private var full = false
+
     /// How many times the whole journal was asked for.
     private(set) var wholeReads = 0
 
@@ -184,7 +187,7 @@ final class JournalBench {
         thenWhole(records)
         history.newestBolus = Int.max / 2
         XCTAssertTrue(try settle(records, dayRaw: dayRaw))
-        BolusCells(store, serial).countSeen(BolusCells.capacity)
+        full = true
         history.newestBolus = nil
         wholeReads = 0
         carrier.clear()
@@ -209,7 +212,16 @@ final class JournalBench {
 
     /// The whole journal of the pump, newest first, as it answers when asked for it.
     func thenWhole(_ records: [BolusCells.Answered], recordCount: Int? = nil) {
-        whole.append(Self.answerOf(records, recordCount: recordCount))
+        whole.append(Self.answerOf(records, recordCount: recordCount ?? countOf(records)))
+    }
+
+    /// Forget the answers queued and not asked for.
+    func dropQueued() {
+        whole.removeAll()
+    }
+
+    private func countOf(_ records: [BolusCells.Answered]) -> Int {
+        full && !records.isEmpty ? BolusCells.capacity : records.count
     }
 
     /// One answer settled as a reconciliation with no bolus running does it, see `Reconciliation`; the line drawn
@@ -226,7 +238,7 @@ final class JournalBench {
         _ answer: [BolusCells.Answered], days: ApexJournalAnswer<ApexDailyRecord>, nowMs: Int, allDays: Bool = false, recordCount: Int? = nil
     ) throws -> Bool {
         guard let settled = try journal.settle(
-            serial, Self.answerOf(answer, recordCount: recordCount), days: days, offsetMs: 0, nowMs: nowMs, allDays: allDays
+            serial, Self.answerOf(answer, recordCount: recordCount ?? countOf(answer)), days: days, offsetMs: 0, nowMs: nowMs, allDays: allDays
         ) else { return false }
         told += settled.told
         StatisticsDays(store, serial).keepReconciled(days, readAtMs: nowMs)

@@ -45,6 +45,11 @@ public final class StatisticsDays {
         frames().first.flatMap { ApexDailyRecord.decode(ApexResponseFrame($0)) }
     }
 
+    /// When the day kept was read, UTC milliseconds: the last reconciliation. Nil when none is kept.
+    public func keptAtMs() -> Int? {
+        store.snapshot(serial, .daily)?.readAtMs
+    }
+
     /// How the basal and the temporary basal fields moved since the day kept, U, over `ms`.
     public struct Moved: Equatable {
         public let basalUnits: Double
@@ -57,8 +62,8 @@ public final class StatisticsDays {
     public func movedSinceKept(_ today: ApexDailyRecord, atMs: Int) -> Moved? {
         guard let kept = active() else { return nil }
         if today.dayClockSeconds != kept.dayClockSeconds || !ApexDailyRecord.holdsKept(today, kept) { return nil }
-        guard let keptAtMs = store.snapshot(serial, .daily)?.readAtMs else { return nil }
-        return Moved(basalUnits: today.basalUnits - kept.basalUnits, tbrUnits: today.tbrUnits - kept.tbrUnits, ms: atMs - keptAtMs)
+        guard let readAtMs = keptAtMs() else { return nil }
+        return Moved(basalUnits: today.basalUnits - kept.basalUnits, tbrUnits: today.tbrUnits - kept.tbrUnits, ms: atMs - readAtMs)
     }
 
     /// `keep` at the end of a reconciliation that succeeded: today's day becomes the one the next heartbeat

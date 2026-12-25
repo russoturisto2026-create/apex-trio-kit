@@ -27,7 +27,8 @@ public enum HostWrite: Equatable {
     case stopTbr(StopTbr)
     case notice(Notice)
     case refill(Refill)
-    /// The loop opened: the bolus account could not be settled.
+    case journalFailed(JournalFailed)
+    /// The loop opened: the bolus account could not be settled, see `MismatchLine` and `JournalFailure`.
     case openLoop
 
     /// The type of an ordinary bolus row and of an ordinary temporary basal row.
@@ -133,6 +134,27 @@ public enum HostWrite: Equatable {
             self.atMs = atMs
             self.cannula = cannula
             self.units = units
+        }
+    }
+
+    /// The bolus journal of the pump failed, see `JournalFailure`: our boluses, the pump's journal and its statistics
+    /// from `fromMs` to `atMs`, U; `statisticsUnits` nil when they do not tell. `match`: the three are the same.
+    public struct JournalFailed: Equatable {
+
+        public var oursUnits: Double
+        public var journalUnits: Double
+        public var statisticsUnits: Double?
+        public var fromMs: Int
+        public var atMs: Int
+        public var match: Bool
+
+        public init(oursUnits: Double, journalUnits: Double, statisticsUnits: Double?, fromMs: Int, atMs: Int, match: Bool) {
+            self.oursUnits = oursUnits
+            self.journalUnits = journalUnits
+            self.statisticsUnits = statisticsUnits
+            self.fromMs = fromMs
+            self.atMs = atMs
+            self.match = match
         }
     }
 

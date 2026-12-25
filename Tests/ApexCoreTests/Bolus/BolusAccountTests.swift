@@ -22,7 +22,7 @@ final class BolusAccountTests: XCTestCase {
     /// A short answer: `top` over the five records of the past.
     private func answerWith(_ top: BolusCells.Answered...) throws -> BolusCells.Added {
         let answer = top + (1...5).map { bolusRecord(tenOClock - $0 * 60, 20, 20) }
-        return try XCTUnwrap(journal.take(answer, offsetMs: offsetMs, nowMs: nowMs))
+        return try XCTUnwrap(journal.take(answer, recordCount: answer.count, offsetMs: offsetMs, nowMs: nowMs))
     }
 
     private func accepted(_ afterTenMs: Int, _ units: Double, _ type: String = "NORMAL") -> Action {
@@ -44,12 +44,12 @@ final class BolusAccountTests: XCTestCase {
         let object = ApexProtocol.HistoryOpcode.bolusHistory
         let whole = [bolusRecord(tenOClock, 20, 20, objectType: object)] +
             (1...5).map { bolusRecord(tenOClock - $0 * 60, 20, 20, objectType: object) }
-        let added = try XCTUnwrap(journal.take(whole, offsetMs: offsetMs, nowMs: nowMs))
+        let added = try XCTUnwrap(journal.take(whole, recordCount: whole.count, offsetMs: offsetMs, nowMs: nowMs))
         XCTAssertEqual(added.records.count, 1)
         XCTAssertEqual(journal.topSeq(), 6)
         // Then a short answer, one record newer, over the copy taken from the whole journal.
         let short = [bolusRecord(tenOClock + 60, 20, 20), bolusRecord(tenOClock, 20, 20)] + (1...4).map { bolusRecord(tenOClock - $0 * 60, 20, 20) }
-        let again = try XCTUnwrap(journal.take(short, offsetMs: offsetMs, nowMs: nowMs))
+        let again = try XCTUnwrap(journal.take(short, recordCount: 7, offsetMs: offsetMs, nowMs: nowMs))
         XCTAssertEqual(again.records.count, 1)
         XCTAssertEqual(journal.topSeq(), 7)
     }
