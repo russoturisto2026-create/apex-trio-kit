@@ -112,6 +112,16 @@ final class ApexResponseParserTests: XCTestCase {
         XCTAssertEqual(parser.crcErrors, 0)
     }
 
+    func testAHeartbeatRightAfterTheHeadOfAnAnswerKeepsTheHeadAndTheAnswerIsGlued() {
+        let heartbeat = hexToBytes("AA 06 00 A5 03 00 80 C2")
+        for headLength in [6, 7] {
+            let parser = ApexResponseParser()
+            let first = parser.feed(Array(statusV1[0..<headLength]) + heartbeat)
+            XCTAssertEqual(first.map { $0.frameId }, [ApexProtocol.modeHeartbeat])
+            XCTAssertEqual(parser.feed(Array(statusV1[headLength...])).map { $0.raw }, [statusV1])
+        }
+    }
+
     func testAHeartbeatBetweenTwoChunksOfOneAnswerIsTakenOutAndTheAnswerIsGlued() {
         let heartbeat = hexToBytes("AA 06 00 A5 03 00 80 C2")
         let parser = ApexResponseParser()

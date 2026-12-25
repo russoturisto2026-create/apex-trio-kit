@@ -80,7 +80,7 @@ public final class ApexResponseParser {
         let size = ApexProtocol.heartbeatFrameSize
         frames.append(ApexResponseFrame(Array(buffer[at..<at + size])))
         buffer.removeSubrange(at..<at + size)
-        if HeartbeatOverAnswer.headIsLost(at: at, minFrameLength: Self.minFrameLength) { buffer.removeFirst(at) }
+        if HeartbeatOverAnswer.headIsLost(at: at, headLength: Self.headLength) { buffer.removeFirst(at) }
         heartbeatsInsideCount += 1
         return true
     }
@@ -103,10 +103,13 @@ public final class ApexResponseParser {
         return declared + (frameId == Self.frameIdWithExtraLength ? Self.extraLength : 0)
     }
 
-    /// Bytes needed before the length of a frame can be known: six header bytes and two CRC bytes.
-    private static let minFrameLength = 8
+    /// The head of a frame, up to its data: fewer bytes than this before a heartbeat are an overwritten head.
+    private static let headLength = 6
 
-    /// A declared length beyond this is no frame at all: the largest known frame is 96 bytes, and
+    /// The shortest frame: its head and two CRC bytes.
+    private static let minFrameLength = headLength + ApexResponseFrame.crcBytes
+
+    /// A declared length beyond this is no frame at all: the largest known frame, a basal profile, is 104 bytes, and
     /// the 255 bytes the length byte can claim would make the parser wait for a frame that never comes.
     private static let maxFrameLength = 128
     private static let frameIdWithExtraLength: UInt8 = 0xA5

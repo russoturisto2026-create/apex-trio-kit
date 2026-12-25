@@ -37,8 +37,8 @@ public enum HeartbeatOverAnswer {
     }
 
     /// Whether the bytes before a heartbeat found at `at` are the overwritten head of an answer, to be dropped.
-    public static func headIsLost(at: Int, minFrameLength: Int) -> Bool {
-        at < minFrameLength
+    public static func headIsLost(at: Int, headLength: Int) -> Bool {
+        at < headLength
     }
 
     private static func isHeartbeat(_ buffer: [UInt8], _ at: Int) -> Bool {
