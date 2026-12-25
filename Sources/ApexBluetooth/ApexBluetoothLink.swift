@@ -570,8 +570,7 @@ public final class ApexScanner: NSObject, CBCentralManagerDelegate {
     public struct Found: Equatable {
         public let name: String
         public let address: String
-        /// The advertisement's signal, dBm; nil when the phone reported none (CoreBluetooth's
-        /// 127 means unavailable, not a strength).
+        /// The advertisement's signal, dBm; nil when the phone reported none, see `signal(fromRSSI:)`.
         public let signal: Int?
 
         public init(name: String, address: String, signal: Int? = nil) {
@@ -584,44 +583,12 @@ public final class ApexScanner: NSObject, CBCentralManagerDelegate {
     /// The services a scan looks for: only a peripheral offering the notify service is looked for.
     public static let scanServices: [CBUUID] = [GattAttributes.serviceNotify]
 
-    /// How often one peripheral is passed on, milliseconds: advertisements arrive far faster than the
-    /// screen can use them, and each pass is a hop to the main queue. The first advertisement of a
-    /// peripheral always passes at once, so the pairing screen does not wait.
-    struct Throttle {
-        private var seen: [String: Int] = [:]
-        private let windowMs: Int
-
-        init(windowMs: Int = 250) {
-            self.windowMs = windowMs
-        }
-
-        /// The advertisement to pass on, or nothing when this peripheral was passed on within the
-        /// window: held advertisements are dropped, and the next pass carries the first
-        /// advertisement after the window.
-        mutating func offer(_ found: Found, nowMs: Int) -> Found? {
-            let key = found.address
-            if let lastForwardedMs = seen[key] {
-                let elapsed = nowMs - lastForwardedMs
-                if elapsed >= 0 && elapsed < windowMs { return nil }
-            }
-            seen[key] = nowMs
-            return found
-        }
-
-        mutating func reset() {
-            seen.removeAll()
-        }
-    }
-
-    let queue = DispatchQueue(label: "apex.bluetooth.scan")
+    private let queue = DispatchQueue(label: "apex.bluetooth.scan")
     private var central: CBCentralManager?
     private var onFound: ((Found) -> Void)?
     private var scanning = false
-    var throttle = Throttle()
-    private let nowMs: () -> Int
 
-    public init(nowMs: @escaping () -> Int = { Int((Date().timeIntervalSince1970 * 1000.0).rounded(.down)) }) {
-        self.nowMs = nowMs
+    public override init() {
         super.init()
     }
 
@@ -642,7 +609,6 @@ public final class ApexScanner: NSObject, CBCentralManagerDelegate {
         queue.async { [self] in
             scanning = false
             onFound = nil
-            throttle.reset()
             if central?.state == .poweredOn { central?.stopScan() }
         }
     }
@@ -665,11 +631,11 @@ public final class ApexScanner: NSObject, CBCentralManagerDelegate {
             address: peripheral.identifier.uuidString,
             signal: Self.signal(fromRSSI: RSSI.intValue)
         )
-        guard let forward = throttle.offer(found, nowMs: nowMs()) else { return }
         let tell = onFound
-        DispatchQueue.main.async { tell?(forward) }
+        DispatchQueue.main.async { tell?(found) }
     }
 
+    /// CoreBluetooth gives 127, or 0, when it has no signal to tell.
     static func signal(fromRSSI rssi: Int) -> Int? {
         rssi == 127 || rssi == 0 ? nil : rssi
     }
