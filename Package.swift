@@ -12,6 +12,6 @@ let package = Package(
         .target(name: "ApexCore"),
         // The Bluetooth link on CoreBluetooth; it holds nothing on a system that has no CoreBluetooth.
         .target(name: "ApexBluetooth", dependencies: ["ApexCore"]),
-        .testTarget(name: "ApexCoreTests", dependencies: ["ApexCore"], resources: [.copy("Resources")])
+        .testTarget(name: "ApexCoreTests", dependencies: ["ApexCore", "ApexBluetooth"], resources: [.copy("Resources")])
     ]
 )
