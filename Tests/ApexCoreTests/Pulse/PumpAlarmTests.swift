@@ -31,6 +31,6 @@ final class PumpAlarmTests: XCTestCase {
     }
 
     func testTheAlarmsAreNamedAndAnUnknownOneIsToldByItsNumber() {
-        XCTAssertEqual(PumpAlarm.names([13, 77]), "reservoir empty, code 77")
+        XCTAssertEqual(PumpAlarm.names([11, 13, 77]), "motor error, reservoir empty, code 77")
     }
 }

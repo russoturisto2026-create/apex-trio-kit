@@ -50,6 +50,7 @@ public final class PumpAlarm {
         case 2: return "time to measure glucose"
         case 3: return "low insulin"
         case 8: return "no delivery (occlusion)"
+        case 11: return "motor error"
         case 13: return "reservoir empty"
         case 14: return "daily limit reached"
         default: return "code \(code)"
