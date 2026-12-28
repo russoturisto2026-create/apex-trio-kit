@@ -83,6 +83,9 @@ public final class ApexBluetoothLink: NSObject, ApexLink, CBCentralManagerDelega
     @Atomic private var upAtMs = 0
     @Atomic private var lastHeardFromAt = 0
     @Atomic private var writeSucceeded = false
+    @Atomic private var pairingMode = false
+    @Atomic private var refusalRecorded = false
+    @Atomic private var pairingGeneration = 0
 
     /// The write waiting for the stack's report, nil when none. Changed on the link's queue only.
     private var writeDone: DispatchSemaphore?
@@ -101,8 +104,20 @@ public final class ApexBluetoothLink: NSObject, ApexLink, CBCentralManagerDelega
 
     public weak var listener: ApexLinkListener?
 
-    /// Called on the link's queue when the pump refused the password of a pump being paired.
-    public var onPasswordRefused: (() -> Void)?
+    public var passwordRefused: Bool { refusalRecorded }
+
+    @discardableResult public func beginPairing() -> Int {
+        pairingGeneration += 1
+        let token = pairingGeneration
+        pairingMode = true
+        refusalRecorded = false
+        return token
+    }
+
+    public func endPairing(_ token: Int) {
+        // A pairing that was still being waited on cannot turn off a newer pairing's mode.
+        if token == pairingGeneration { pairingMode = false }
+    }
 
     public init(_ log: ApexLog, _ preferences: ApexPreferences, _ notifier: ApexNotifier, _ trace: ApexTrace, _ time: ApexTime = SystemTime()) {
         self.log = log
@@ -257,6 +272,8 @@ public final class ApexBluetoothLink: NSObject, ApexLink, CBCentralManagerDelega
         trace.sessionOpen(reason)
         let attempt = Attempt(peripheral)
         current = attempt
+        // A new connection attempt has had no refusal yet.
+        refusalRecorded = false
         linkState = .connecting
         peripheral.delegate = self
         trace.event(.ble, "connecting")
@@ -331,11 +348,11 @@ public final class ApexBluetoothLink: NSObject, ApexLink, CBCentralManagerDelega
     /// since nothing improves by itself and only the pump shows the right one.
     private func refused(_ reason: String, _ attempt: Attempt) {
         end(reason, .letGo, attempt)
-        if let told = onPasswordRefused {
+        if pairingMode {
             log.error("Apex: the pump refused the password entered for pairing")
             trace.event(.sess, "auth_rejected", ["pairing": true])
             wanted = false
-            told()
+            refusalRecorded = true
             return
         }
         // After a password change, try the other reading once rather than give up: the pump can have

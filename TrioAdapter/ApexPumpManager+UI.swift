@@ -80,13 +80,10 @@ extension ApexPumpManager: PumpManagerUI {
             state.pumpRegisteredAtMs = ApexHostRows.nowMs()
         }
         driver.pumpState.serialNumber = serial
-        var refused = false
-        link.onPasswordRefused = { refused = true }
         link.connect("pairing")
-        driver.pair { [weak self] answered in
+        driver.pair { [weak self] answered, refused in
             DispatchQueue.main.async {
                 guard let self else { return }
-                self.link.onPasswordRefused = nil
                 if answered {
                     self.settings.update { $0.onboarded = true }
                     self.startDriver()

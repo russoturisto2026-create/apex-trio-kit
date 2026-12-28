@@ -126,11 +126,31 @@ public protocol ApexLink: AnyObject {
     /// password was taken out of the app is no link to work on.
     func checkPassword() -> Bool
 
+    /// The password is being presented for a pump being paired, not for one already paired: pairing
+    /// mode goes on, any recorded refusal is cleared, and the token identifying this pairing is
+    /// returned. Only that token ends the mode, so a pairing left waiting in the background cannot
+    /// turn off the mode of a pairing begun after it.
+    @discardableResult func beginPairing() -> Int
+
+    /// Pairing mode goes off, but only when `token` is still the current pairing.
+    func endPairing(_ token: Int)
+
+    /// The pump refused the Bluetooth password since the last connection attempt began.
+    var passwordRefused: Bool { get }
+
     /// The pump's heartbeat frame came over the link.
     func noteHeartbeat()
 
     /// Who hears what the link brings. Set once, by the exchange.
     var listener: ApexLinkListener? { get set }
+}
+
+public extension ApexLink {
+
+    /// A link with no pairing mode of its own: begins nothing and reports no refusal.
+    @discardableResult func beginPairing() -> Int { 0 }
+    func endPairing(_ token: Int) {}
+    var passwordRefused: Bool { false }
 }
 
 /// What the link tells the exchange. Called on the Bluetooth queue.

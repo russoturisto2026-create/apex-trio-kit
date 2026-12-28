@@ -16,6 +16,50 @@ func bolusRecord(
     )
 }
 
+/// A link a test drives by hand: its state, whether it is being paired, and what was attempted.
+final class TestLink: ApexLink {
+
+    var isConnected = true
+    var linkUpAtMs = 0
+    var passwordOK = true
+    var pairing = false
+    var passwordRefused = false
+    var pairingGeneration = 0
+    /// Simulates a pump that refuses the password presented while pairing.
+    var refusePairing = false
+    private(set) var dropped: [String] = []
+    weak var listener: ApexLinkListener?
+
+    func write(_ bytes: [UInt8]) -> Bool { false }
+
+    // A connect outside a pairing begins a fresh attempt; one during a pairing is that attempt
+    // already under way, whose refusal must not be erased here.
+    func connect(_ reason: String) {
+        if !pairing { passwordRefused = false }
+    }
+
+    @discardableResult func beginPairing() -> Int {
+        pairingGeneration += 1
+        pairing = true
+        passwordRefused = false
+        if refusePairing { passwordRefused = true }
+        return pairingGeneration
+    }
+
+    func endPairing(_ token: Int) {
+        if token == pairingGeneration { pairing = false }
+    }
+
+    func drop(_ reason: String) {
+        dropped.append(reason)
+        isConnected = false
+    }
+
+    func checkPassword() -> Bool { passwordOK }
+
+    func noteHeartbeat() {}
+}
+
 /// A log that keeps its lines, for the tests.
 final class CollectingLog: ApexLog {
 

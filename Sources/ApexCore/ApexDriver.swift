@@ -35,6 +35,7 @@ public final class ApexDriver {
     /// A reconciliation waits its turn already: one is enough for any number of heartbeats.
     @Atomic private var tickWaiting = false
     @Atomic private var overdueWaiting = false
+    @Atomic private var pairingToken = 0
 
     public init(
         link: ApexLink, store: ApexStore, preferences: ApexPreferences, notifier: ApexNotifier,
@@ -220,9 +221,23 @@ public final class ApexDriver {
     }
 
     /// The first connection to a pump being paired: a status read in its turn, since the pump accepts a
-    /// link before it has looked at the password. The completion gets true when the pump answered.
-    public func pair(completion: @escaping (Bool) -> Void) {
-        queue.async { [self] in completion(linkUp() && manager.readStatus() != nil) }
+    /// link before it has looked at the password. The completion gets true when the pump answered, and
+    /// true for `refused` when it did not answer because it refused the password.
+    public func pair(completion: @escaping (_ answered: Bool, _ refused: Bool) -> Void) {
+        let token = link.beginPairing()
+        pairingToken = token
+        queue.async { [self] in
+            let answered = linkUp() && manager.readStatus() != nil
+            let refused = !answered && link.passwordRefused
+            link.endPairing(token)
+            completion(answered, refused)
+        }
+    }
+
+    /// Pairing mode goes off for the pairing begun most recently, ahead of its waiting turn ending:
+    /// a cancelled pairing must not leave the restored pump's refusals read as a pairing's.
+    public func endPairing() {
+        link.endPairing(pairingToken)
     }
 
     /// Set the pump up for the app, in its turn, see `ApexPumpSetup.setupForApp`.
