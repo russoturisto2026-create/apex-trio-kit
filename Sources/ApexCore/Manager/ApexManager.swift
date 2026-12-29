@@ -418,6 +418,14 @@ public final class ApexManager: ApexFrameSink {
         if setHeartbeatPeriod(minutes) != .none { heartbeatPeriodSent = minutes }
     }
 
+    /// Stop or start delivery: the pump's answer only; `ApexDeliveryCommand` confirms the state.
+    public func setDelivery(stopped: Bool) -> ApexAnswer {
+        exchange.sendControlAndWait(
+            ApexProtocol.ControlOpcode.setDelivery,
+            payload: ApexPayload.delivery(stopped: stopped)
+        )
+    }
+
     /// Set the heartbeat period, minutes, with the heartbeat on. The pump rebuilds the grid from its
     /// last heartbeat; see `HeartbeatGrid`. It does not always answer this command and carries it
     /// out all the same, so the answer is reported, not judged.

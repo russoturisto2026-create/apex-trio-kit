@@ -16,6 +16,11 @@ public enum ApexPayload {
         rates.flatMap { uint16(raw($0)) }
     }
 
+    /// The one byte of `ControlOpcode.setDelivery`: 0x01 stops delivery, 0x00 starts it.
+    public static func delivery(stopped: Bool) -> [UInt8] {
+        [stopped ? 0x01 : 0x00]
+    }
+
     private static func raw(_ amount: Double) -> Int {
         Rounding.nearest(amount / ApexProtocol.doseScale)
     }

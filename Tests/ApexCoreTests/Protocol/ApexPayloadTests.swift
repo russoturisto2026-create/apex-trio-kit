@@ -3,6 +3,12 @@ import XCTest
 
 final class ApexPayloadTests: XCTestCase {
 
+    func testTheDeliveryCommandIsStopOrStartInOneByte() {
+        XCTAssertEqual(ApexProtocol.ControlOpcode.setDelivery, 0x21)
+        XCTAssertEqual(ApexPayload.delivery(stopped: true), [0x01])
+        XCTAssertEqual(ApexPayload.delivery(stopped: false), [0x00])
+    }
+
     func testABolusIsItsAmountInPumpStepsLittleEndianAndAZero() {
         // 2.5 U is 100 steps of 0.025 U.
         XCTAssertEqual(ApexPayload.bolus(2.5), [100, 0, 0])
