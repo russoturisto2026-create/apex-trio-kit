@@ -74,6 +74,20 @@ final class TestTime: ApexTime {
     }
 }
 
+/// A link that is never up.
+final class NoLink: ApexLink {
+
+    let isConnected = false
+    let linkUpAtMs = 0
+    weak var listener: ApexLinkListener?
+
+    func write(_ bytes: [UInt8]) -> Bool { false }
+    func connect(_ reason: String) {}
+    func drop(_ reason: String) {}
+    func checkPassword() -> Bool { false }
+    func noteHeartbeat() {}
+}
+
 /// Keeps what the account hands to the host app.
 final class CollectingCarrier: HostCarrier {
 

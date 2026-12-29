@@ -9,6 +9,7 @@
 /// written; the next heartbeat tries again.
 ///
 /// Nothing is written while the pump is suspended, under an alarm or locked: it takes no commands then.
+/// Nor while a limit of the app is 0: no app lets the user choose 0, so the app has not told it yet.
 public final class ApexLimits {
 
     private let log: ApexLog
@@ -43,6 +44,10 @@ public final class ApexLimits {
         if pumpState.takesNoCommands { return }
         let bolus = preferences.maxBolusUnits
         let basal = preferences.maxBasalRate
+        if bolus <= 0.0 || basal <= 0.0 {
+            log.warn("Apex: the app has not told its limits yet, max bolus \(bolus) U and max basal \(basal) U/h: the pump keeps its own")
+            return
+        }
         let tbrRate = card.status.tbrRate
         let tbrCancelled = card.status.tbrActive && tbrRate > basal && !ApexProtocol.sameDose(tbrRate, basal)
         if tbrCancelled {

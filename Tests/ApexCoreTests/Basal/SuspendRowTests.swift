@@ -93,20 +93,6 @@ final class SuspendRowTests: XCTestCase {
 /// The whole reconciliation holds a status against the one before it, not against itself.
 final class ReconciliationBeforeTests: XCTestCase {
 
-    /// A link that is never up: the reconciliation itself asks the pump for nothing.
-    private final class NoLink: ApexLink {
-
-        let isConnected = false
-        let linkUpAtMs = 0
-        weak var listener: ApexLinkListener?
-
-        func write(_ bytes: [UInt8]) -> Bool { false }
-        func connect(_ reason: String) {}
-        func drop(_ reason: String) {}
-        func checkPassword() -> Bool { false }
-        func noteHeartbeat() {}
-    }
-
     private let serial = "12345678"
     private let start = JournalBench.two * 1000
     private let store = MemoryStore()
