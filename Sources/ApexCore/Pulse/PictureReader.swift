@@ -131,7 +131,9 @@ public final class PictureReader {
             tbrGate = TbrGate.Decision(false, "no pump known yet")
         } else if let readAll {
             tbrGate = TbrGate.Decision(true, readAll.reason)
-        } else if basalPeriod.closesAt(serial, heartbeatAtMs: heartbeatAtMs, now: delivered) {
+        } else if basalPeriod.closesAt(
+            serial, heartbeatAtMs: heartbeatAtMs, now: delivered, readAtMs: time.nowMs(), settings: status.settings
+        ) {
             tbrGate = TbrGate.Decision(false, "the exact basal record closes its period at this heartbeat: the statistics are the row")
         } else {
             let moved = days.answer.entries.first.flatMap { StatisticsDays(store, serial).movedSinceKept($0.record, atMs: status.readAtMs) }

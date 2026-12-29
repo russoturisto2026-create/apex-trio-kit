@@ -28,6 +28,7 @@ public enum ExactBasalMode: String {
 ///   period closes by the records of the old days, and the next one begins from nothing in the new
 ///   day. What the new day holds went in after the pump's midnight, though the statistics are read
 ///   a few seconds after the mark; so the days of the app and of the pump hold the same basal;
+/// - no more basal than the pump can deliver is taken, see `mostUnits`;
 /// - when the pump's numbers cannot be held against the mark, the period waits or begins anew, see `step`.
 ///
 /// Arithmetic only; the keeper holds the period in the store and writes the rows.
@@ -89,11 +90,16 @@ public enum BasalPeriod {
         case postpone(why: String)
         /// There is no count to close from: the period begins anew at this heartbeat, its rows stay as ordered.
         case restart(why: String)
+        /// The statistics moved by `units`, more than the `mostUnits` the pump can deliver: they are not believed. As `restart`.
+        case impossible(units: Double, mostUnits: Double)
     }
 
-    /// - Parameter now: what the pump had delivered by this heartbeat. Broken statistics: the period waits for
-    ///   the next heartbeat. The day the period began in is gone from the answer: it begins anew, its rows stay as ordered.
-    public static func step(_ start: Mark, atMs: Int, now: Delivered) -> Step {
+    /// - Parameters:
+    ///   - now: what the pump had delivered by this heartbeat. Broken statistics: the period waits for the next
+    ///     heartbeat. The day the period began in is gone from the answer: it begins anew, its rows stay as ordered.
+    ///   - readAtMs: when the statistics were read: they hold what went in after the mark `atMs` too.
+    ///   - maxRate: the max basal of the pump, U/h.
+    public static func step(_ start: Mark, atMs: Int, now: Delivered, readAtMs: Int, maxRate: Double) -> Step {
         if !isDue(startMs: start.atMs, atMs: atMs) { return .wait }
         if now.broken { return .postpone(why: "days_broken") }
         let from = start.day
@@ -105,8 +111,16 @@ public enum BasalPeriod {
         let after = newDay ? Array(counted.dropFirst(1)) : counted
         let moved = after.reduce(0.0) { $0 + $1.basalUnits + $1.tbrUnits } +
             (days[at].basalUnits + days[at].tbrUnits) - (from.basalUnits + from.tbrUnits)
+        let most = mostUnits(ms: readAtMs - start.atMs, maxRate: maxRate)
+        if moved > most + ApexProtocol.rounding { return .impossible(units: moved, mostUnits: most) }
         let next = newDay ? ApexDailyRecord(index: 0, bolusUnits: 0.0, basalUnits: 0.0, tbrUnits: 0.0, dayClockSeconds: top.dayClockSeconds) : nil
         return .close(units: Double(Rounding.nearest(moved / ApexProtocol.doseScale)) * ApexProtocol.doseScale, next: next)
+    }
+
+    /// The most basal, U, that can go in over `ms` at `maxRate` U/h, and one portion more: the pump gives in
+    /// portions, so a short period may hold one that was gathered before it.
+    public static func mostUnits(ms: Int, maxRate: Double) -> Double {
+        maxRate * Double(ms) / Double(ApexClock.hourMs) + ApexProtocol.doseScale
     }
 
     /// True when the heartbeat at `atMs` ends the period begun at `startMs`: the next heartbeat.

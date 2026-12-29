@@ -28,13 +28,17 @@ public final class BasalPeriodKeeper {
         ExactBasalMode.of(preferences.exactBasal)
     }
 
-    /// True when the heartbeat at `heartbeatAtMs`, with the statistics `now`, closes the period under way:
-    /// its rows become one row of the statistics then, and the temporary basal after the mark is the one
-    /// the status shows. The temporary basal facts add nothing to that, see `PictureReader`.
-    public func closesAt(_ serial: String, heartbeatAtMs: Int, now: Delivered) -> Bool {
+    /// True when the heartbeat at `heartbeatAtMs`, with the statistics `now` read at `readAtMs` and
+    /// `settings` of the pump, closes the period under way: its rows become one row of the statistics
+    /// then, and the temporary basal after the mark is the one the status shows. The temporary basal facts
+    /// add nothing to that, see `PictureReader`.
+    public func closesAt(_ serial: String, heartbeatAtMs: Int, now: Delivered, readAtMs: Int, settings: ApexSettings?) -> Bool {
         if mode() == .off { return false }
         guard let start = BasalPeriod.Mark.decode(store.state(serial, Self.statePeriod)) else { return false }
-        if case .close = BasalPeriod.step(start, atMs: ApexClock.minuteStart(heartbeatAtMs), now: now) { return true }
+        let step = BasalPeriod.step(
+            start, atMs: ApexClock.minuteStart(heartbeatAtMs), now: now, readAtMs: readAtMs, maxRate: Self.maxRate(settings)
+        )
+        if case .close = step { return true }
         return false
     }
 
@@ -55,7 +59,8 @@ public final class BasalPeriodKeeper {
             begin(serial, atMs: atMs, now: now, why: "mode_on")
             return
         }
-        switch BasalPeriod.step(start, atMs: atMs, now: now) {
+        let maxRate = Self.maxRate(picture.status.settings)
+        switch BasalPeriod.step(start, atMs: atMs, now: now, readAtMs: picture.readAtMs, maxRate: maxRate) {
         case .wait:
             break
         case let .postpone(why):
@@ -63,11 +68,22 @@ public final class BasalPeriodKeeper {
             trace.event(.state, "basal_period", ["state": "postponed", "why": why, "from": start.atMs])
         case let .restart(why):
             begin(serial, atMs: atMs, now: now, why: why)
+        case let .impossible(units, mostUnits):
+            log.error(
+                "Apex: the statistics give \(units) U of basal since \(start.atMs), the pump can deliver \(mostUnits) U at most: " +
+                    "not written, the rows stay as ordered"
+            )
+            begin(serial, atMs: atMs, now: now, why: "over_max_basal")
         case let .close(units, next):
             let ordered = history.basalBetween(startMs: start.atMs, endMs: atMs)
             write(serial, startMs: start.atMs, endMs: atMs, units: units, ordered: ordered, picture)
             begin(serial, atMs: atMs, now: now, why: "closed", from: next)
         }
+    }
+
+    /// The max basal the pump holds, U/h; the most any Apex pump can do while its settings are not known.
+    private static func maxRate(_ settings: ApexSettings?) -> Double {
+        settings.map { Double($0.maxBasalRaw) * ApexProtocol.doseScale } ?? pumpMaxRate
     }
 
     /// The period begins at this heartbeat, from `from` or else today's day of `now`; the one before it, when
@@ -121,6 +137,9 @@ public final class BasalPeriodKeeper {
 
     /// The period under way, see `BasalPeriod.Mark.encode`; absent with the mode off.
     public static let statePeriod = "basalPeriod"
+
+    /// The highest basal rate an Apex pump can be set to, U/h.
+    private static let pumpMaxRate = 25.0
 
     /// How far past the read rows are looked for: a row placed in the minute under way lies a little after the mark.
     private static let rowsAheadMs = ApexClock.hourMs

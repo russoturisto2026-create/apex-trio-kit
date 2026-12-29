@@ -30,16 +30,18 @@ public struct JournalRead<Record> {
 /// The way out. One number of reads for every object, `ReadRule.reads`. A read is made again when it
 /// brought nothing sound: no answer, a CRC that fails, a frame that does not decode or is refused, the
 /// heartbeat over the answer, an answer with no record, an answer with a place whose record did not come,
+/// an answer whose records are out of order or came twice (a late record of the read before stands on top),
 /// a record that looks broken or that the pump cannot have written, see `BrokenRecord`. Then:
 /// - a sound answer is taken at once;
 /// - each broken record came sound at an earlier read, by its number in the journal, and the records sound
 ///   in both reads are the same: the answer is taken with those records, see `patched`;
 /// - all reads answered and the same, byte for byte, with a broken-looking record: such a record does
 ///   not flicker, it is what the pump holds, handed on marked, for the reconciliation to judge;
-/// - the answers kept changing, or not every read was answered, or a record was missing every time: the
-///   object is not read this time, and the next heartbeat reads it again. An answer with a record missing
-///   is never taken: the daily statistics without today would make yesterday the day the next heartbeat
-///   counts from.
+/// - the answers kept changing, or not every read was answered, or a record was missing or out of order
+///   every time: the object is not read this time, and the next heartbeat reads it again. An
+///   answer with a record missing is never taken: the daily statistics without today would make yesterday
+///   the day the next heartbeat counts from. Nor is one out of order: its first record may not be the newest. The daily statistics
+///   come by their numbers, see `ApexManager.readDailyStats`.
 ///
 /// An answer whose count of records is 0 is an empty journal: a state of the pump, taken at once. An
 /// answer whose count says there are records, and none of them could be read, brings nothing.
@@ -84,6 +86,11 @@ public enum ReadAgain {
                 holed += 1
                 continue
             }
+            if !answer.inOrder {
+                log.warn("Apex: the \(what) read \(attempt) of \(reads) came out of order, records \(answer.entries.map { $0.frame.recordIndex }), read again")
+                holed += 1
+                continue
+            }
             answered += 1
             let broken = brokenIn(answer)
             if broken.isEmpty { return JournalRead(answer, repeatedBroken: false) }
@@ -107,7 +114,7 @@ public enum ReadAgain {
             last = answer
         }
         if last == nil && holed > 0 {
-            log.error("Apex: the \(what) came with records missing and no read came whole, it is not read this time")
+            log.error("Apex: the \(what) came with records missing or out of order and no read came whole, it is not read this time")
             return nil
         }
         if last == nil {

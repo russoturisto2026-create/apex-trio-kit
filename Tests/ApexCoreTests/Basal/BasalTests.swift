@@ -18,8 +18,8 @@ final class BasalPeriodTests: XCTestCase {
         )
     }
 
-    private func step(_ start: BasalPeriod.Mark, _ atMs: Int, _ days: ApexDailyRecord..., broken: Bool = false) -> BasalPeriod.Step {
-        BasalPeriod.step(start, atMs: atMs, now: Delivered(days: days, broken: broken))
+    private func step(_ start: BasalPeriod.Mark, _ atMs: Int, _ days: ApexDailyRecord..., broken: Bool = false, maxRate: Double = 25.0) -> BasalPeriod.Step {
+        BasalPeriod.step(start, atMs: atMs, now: Delivered(days: days, broken: broken), readAtMs: atMs + 6_000, maxRate: maxRate)
     }
 
     /// The units and the next day of a step that closes; a test fails when the step does not close.
@@ -47,6 +47,33 @@ final class BasalPeriodTests: XCTestCase {
         let close = closed(step(start, tenOhFive + 5 * minute, day(403, 20)))
         XCTAssertEqual(close.units, 3 * 0.025, accuracy: 1e-9)
         XCTAssertNil(close.next)
+    }
+
+    /// The units of a step the pump cannot have delivered; nil for any other step.
+    private func impossible(_ step: BasalPeriod.Step) -> Double? {
+        if case let .impossible(units, _) = step { return units }
+        return nil
+    }
+
+    /// A real log: the oldest day stood on top, and the next heartbeat found nine days above it.
+    func testMoreThanThePumpCanDeliverIsNotBelieved() throws {
+        let oldest = BasalPeriod.Mark(atMs: tenOhFive, day: day(0, 0, key: yesterday))
+        let nine = step(oldest, tenOhFive + 2 * minute, day(2, 41), day(150, 1464, key: yesterday))
+        XCTAssertEqual(try XCTUnwrap(impossible(nine)), 40.35, accuracy: 1e-9)
+        let one = step(BasalPeriod.Mark(atMs: tenOhFive, day: day(0, 0)), tenOhFive + 2 * minute, day(2, 41))
+        XCTAssertEqual(try XCTUnwrap(impossible(one)), 1.075, accuracy: 1e-9)
+    }
+
+    func testOnePortionInAShortPeriodIsThePumpsWayTwoAtALowMaxBasalAreNot() {
+        let start = BasalPeriod.Mark(atMs: tenOhFive, day: day(400, 20))
+        XCTAssertEqual(closed(step(start, tenOhFive + 2 * minute, day(400, 21), maxRate: 0.125)).units, 0.025, accuracy: 1e-9)
+        XCTAssertNotNil(impossible(step(start, tenOhFive + 2 * minute, day(400, 22), maxRate: 0.125)))
+    }
+
+    func testTheMaxBasalItselfClosesWithWhatWentInBetweenTheMarkAndTheRead() {
+        let start = BasalPeriod.Mark(atMs: tenOhFive, day: day(400, 20))
+        // 25 U/h over 126 s is 0.875 U, 35 steps.
+        XCTAssertEqual(closed(step(start, tenOhFive + 2 * minute, day(435, 20))).units, 35 * 0.025, accuracy: 1e-9)
     }
 
     func testABrokenDayRecordPostpones() {

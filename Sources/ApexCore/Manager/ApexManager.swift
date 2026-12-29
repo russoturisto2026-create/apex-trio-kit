@@ -240,7 +240,9 @@ public final class ApexManager: ApexFrameSink {
         )
     }
 
-    /// Read the newest days of the daily statistics, today first: insulin by kind, see `ApexDailyRecord`.
+    /// Read the newest days of the daily statistics: insulin by kind, see `ApexDailyRecord`. Today is the record
+    /// number 0, not the one that came first: a late record of the read before can come ahead of it. An answer
+    /// without the record 0 has a record missing and is read again, see `ReadAgain`.
     public func readDailyStats() -> ApexJournalAnswer<ApexDailyRecord>? {
         readRecords(
             "daily statistics", objectType: ApexProtocol.HistoryOpcode.latestDailyStats,
@@ -248,7 +250,7 @@ public final class ApexManager: ApexFrameSink {
             burstFrameCap: ApexProtocol.aliasAnswerFrames,
             decode: ApexDailyRecord.decode,
             describe: { "day \($0.index) from key \($0.dayClockSeconds): bolus \($0.bolusUnits) basal \($0.basalUnits) temporary \($0.tbrUnits) U" }
-        )
+        )?.byNumber()
     }
 
     /// Read the refill journal, newest first, see `ApexRefillRecord`.

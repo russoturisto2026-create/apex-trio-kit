@@ -338,6 +338,25 @@ final class ReadAgainTests: XCTestCase {
         XCTAssertTrue(notWorking.isEmpty)
     }
 
+    /// A real log: the first read lost its last day, and that day came late, on top of the second read.
+    func testALateRecordOfTheReadBeforeOnTopIsReadAgainAndTheWholeOneIsTaken() throws {
+        let holed = answer(Array(0...8), recordCount: 100, lost: 1)
+        let late = answer([9] + Array(0...9), recordCount: 100)
+        let whole = answer(Array(0...9), recordCount: 100)
+        let read = try XCTUnwrap(journal([holed, late, whole]))
+        XCTAssertEqual(reads, 3)
+        XCTAssertEqual(read.answer.entries.map { $0.record }, Array(0...9))
+    }
+
+    func testRecordsOutOfOrderOrTwiceAtEveryReadNotReadThisTimeThePumpWorks() {
+        XCTAssertNil(journal([answer([9, 0, 1], recordCount: 100)]))
+        XCTAssertEqual(reads, 3)
+        reads = 0
+        XCTAssertNil(journal([answer([0, 1, 1], recordCount: 100)]))
+        XCTAssertEqual(reads, 3)
+        XCTAssertTrue(notWorking.isEmpty)
+    }
+
     func testARecordMissingEveryTimeNotReadThisTimeThePumpWorks() {
         XCTAssertNil(journal([answer(Array(1...9), recordCount: 100, lost: 1)]))
         XCTAssertEqual(reads, 3)
