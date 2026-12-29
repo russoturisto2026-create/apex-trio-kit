@@ -10,7 +10,21 @@ final class ApexDeliveryCommandTests: XCTestCase {
         }
         let outcome = makeCommand(fake).suspend("12345678")
         XCTAssertNil(outcome.failure)
-        XCTAssertTrue(outcome.suspended)
+        XCTAssertEqual(outcome.suspended, true)
+        XCTAssertTrue(outcome.enacted)
+        XCTAssertEqual(fake.cancels, 1)
+        XCTAssertEqual(fake.sent, [true])
+    }
+
+    func testAFailedTemporaryBasalCancelStillSendsTheStopAndConfirms() {
+        let fake = DeliveryFake(deliveryStatus(tbrActive: true))
+        fake.cancelFailure = .tbrNotConfirmed
+        fake.onSend = { stopped in
+            if stopped { fake.status = deliveryStatus(suspended: true) }
+        }
+        let outcome = makeCommand(fake).suspend("12345678")
+        XCTAssertNil(outcome.failure)
+        XCTAssertEqual(outcome.suspended, true)
         XCTAssertTrue(outcome.enacted)
         XCTAssertEqual(fake.cancels, 1)
         XCTAssertEqual(fake.sent, [true])
@@ -23,10 +37,26 @@ final class ApexDeliveryCommandTests: XCTestCase {
         }
         let outcome = makeCommand(fake).resume("12345678")
         XCTAssertNil(outcome.failure)
-        XCTAssertFalse(outcome.suspended)
+        XCTAssertEqual(outcome.suspended, false)
         XCTAssertTrue(outcome.enacted)
         XCTAssertEqual(fake.cancels, 0)
         XCTAssertEqual(fake.sent, [false])
+    }
+
+    func testAFailedStatusReadDoesNotClaimARunningOrStoppedState() {
+        let fake = DeliveryFake(deliveryStatus())
+        fake.missingStatus = true
+        let suspended = makeCommand(fake).suspend("12345678")
+        XCTAssertEqual(suspended.failure, .notConnected)
+        XCTAssertNil(suspended.suspended)
+        XCTAssertFalse(suspended.enacted)
+        XCTAssertTrue(fake.sent.isEmpty)
+
+        let resumed = makeCommand(fake).resume("12345678")
+        XCTAssertEqual(resumed.failure, .notConnected)
+        XCTAssertNil(resumed.suspended)
+        XCTAssertFalse(resumed.enacted)
+        XCTAssertTrue(fake.sent.isEmpty)
     }
 
     func testARefusedStopIsReportedAndNotConfirmed() {
@@ -51,7 +81,7 @@ final class ApexDeliveryCommandTests: XCTestCase {
         let fake = DeliveryFake(deliveryStatus(suspended: true))
         let outcome = makeCommand(fake).suspend("12345678")
         XCTAssertNil(outcome.failure)
-        XCTAssertTrue(outcome.suspended)
+        XCTAssertEqual(outcome.suspended, true)
         XCTAssertFalse(outcome.enacted)
         XCTAssertTrue(fake.sent.isEmpty)
         XCTAssertEqual(fake.cancels, 0)
@@ -105,8 +135,39 @@ final class ApexDeliveryCommandTests: XCTestCase {
 
         XCTAssertEqual(outcome?.failure, .deliveryNotConfirmed)
         XCTAssertFalse(outcome?.enacted == true)
-        XCTAssertFalse(outcome?.suspended == true)
+        XCTAssertNotEqual(outcome?.suspended, true)
         XCTAssertEqual(link.deliveryPayloads, [[0x01]])
+    }
+
+    func testTheDriverCancelsAnActiveTemporaryBasalBeforeStopping() {
+        let link = DeliveryLink()
+        link.tbrActive = true
+        let driver = makeDriver(link)
+        var outcome: ApexDeliveryCommand.Outcome?
+        let done = expectation(description: "suspend completes")
+        driver.suspendDelivery { outcome = $0; done.fulfill() }
+        wait(for: [done], timeout: 2)
+
+        XCTAssertNil(outcome?.failure)
+        XCTAssertEqual(outcome?.suspended, true)
+        XCTAssertTrue(outcome?.enacted == true)
+        XCTAssertTrue(link.cancelledTbr)
+        XCTAssertEqual(link.deliveryPayloads, [[0x01]])
+    }
+
+    func testADisconnectedDriverDoesNotClaimRunningOrStopped() {
+        let link = DeliveryLink()
+        link.isConnected = false
+        let driver = makeDriver(link)
+        var outcome: ApexDeliveryCommand.Outcome?
+        let done = expectation(description: "suspend completes")
+        driver.suspendDelivery { outcome = $0; done.fulfill() }
+        wait(for: [done], timeout: 2)
+
+        XCTAssertEqual(outcome?.failure, .notConnected)
+        XCTAssertFalse(outcome?.enacted == true)
+        XCTAssertNil(outcome?.suspended)
+        XCTAssertTrue(link.deliveryPayloads.isEmpty)
     }
 }
 
@@ -114,6 +175,8 @@ private final class DeliveryFake {
 
     var status: ApexStatusV1
     var answer: ApexAnswer = .accepted
+    var cancelFailure: ApexMessage?
+    var missingStatus = false
     private(set) var reads = 0
     private(set) var sent: [Bool] = []
     private(set) var cancels = 0
@@ -136,7 +199,7 @@ private final class DeliveryFake {
 
     func cancelTemporaryBasal(_ serial: String) -> TbrCommand.Outcome {
         cancels += 1
-        return TbrCommand.Outcome(failure: nil)
+        return TbrCommand.Outcome(failure: cancelFailure)
     }
 }
 
@@ -151,7 +214,7 @@ private func makeCommand(
         log,
         time,
         trace,
-        readStatus: { fake.readStatus() },
+        readStatus: { fake.missingStatus ? nil : fake.readStatus() },
         unsupported: { unsupported },
         cancelTemporaryBasal: { fake.cancelTemporaryBasal($0) },
         sendDelivery: { fake.sendDelivery(stopped: $0) }
@@ -164,19 +227,40 @@ private final class DeliveryLink: ApexLink {
     var linkUpAtMs = 0
     weak var listener: ApexLinkListener?
     var suspended = false
+    var tbrActive = false
     private let confirmDelivery: Bool
     private(set) var deliveryPayloads: [[UInt8]] = []
+    private(set) var cancelledTbr = false
 
     init(confirmDelivery: Bool = true) {
         self.confirmDelivery = confirmDelivery
+    }
+
+    private func statusFrame() -> [UInt8] {
+        var raw = hexToBytes(Frames.statusV1)
+        let base = ApexResponseFrame.dataBaseOffset
+
+        func put(_ offset: Int, _ bytes: [UInt8]) {
+            raw.replaceSubrange((base + offset)..<(base + offset + bytes.count), with: bytes)
+        }
+
+        put(ApexStatusV1.Offset.scheduledBasal, suspended ? [0xFF, 0xFF] : [40, 0])
+        raw[base + ApexStatusV1.Offset.tbrActive] = tbrActive ? 1 : 0
+        put(ApexStatusV1.Offset.tbrRate, tbrActive ? [48, 0] : [0, 0])
+        put(ApexStatusV1.Offset.tbrDuration, tbrActive ? [30, 0] : [0, 0])
+        put(ApexStatusV1.Offset.tbrElapsed, tbrActive ? [5, 0] : [0, 0])
+        return crcMadeGood(raw)
     }
 
     func write(_ bytes: [UInt8]) -> Bool {
         guard bytes.count > 5 else { return false }
         let opcode = bytes[4]
         if opcode == ApexProtocol.ReadOpcode.statusV1 {
-            let frame = suspended ? Frames.suspendedStatusV1 : Frames.statusV1
-            listener?.onDataReceived(hexToBytes(frame))
+            listener?.onDataReceived(statusFrame())
+        } else if opcode == ApexProtocol.ControlOpcode.cancelTbr {
+            cancelledTbr = true
+            tbrActive = false
+            listener?.onDataReceived(hexToBytes(Frames.ack))
         } else if opcode == ApexProtocol.ControlOpcode.setDelivery {
             let payload = Array(bytes[ApexFrame.headerLength..<(bytes.count - ApexFrame.crcLength)])
             deliveryPayloads.append(payload)

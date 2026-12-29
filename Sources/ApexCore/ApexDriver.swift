@@ -216,7 +216,7 @@ public final class ApexDriver {
         queue.async { [self] in
             guard linkUp() else {
                 completion(ApexDeliveryCommand.Outcome(
-                    failure: .notConnected, suspended: pumpState.suspended, enacted: false
+                    failure: .notConnected, suspended: nil, enacted: false
                 ))
                 return
             }
@@ -231,7 +231,7 @@ public final class ApexDriver {
         queue.async { [self] in
             guard linkUp() else {
                 completion(ApexDeliveryCommand.Outcome(
-                    failure: .notConnected, suspended: pumpState.suspended, enacted: false
+                    failure: .notConnected, suspended: nil, enacted: false
                 ))
                 return
             }

@@ -11,10 +11,11 @@ public final class ApexDeliveryCommand {
 
     public struct Outcome: Equatable {
         public let failure: ApexMessage?
-        public let suspended: Bool
+        /// The confirmed suspended state; nil when the initial status could not be read.
+        public let suspended: Bool?
         public let enacted: Bool
 
-        public init(failure: ApexMessage?, suspended: Bool, enacted: Bool) {
+        public init(failure: ApexMessage?, suspended: Bool?, enacted: Bool) {
             self.failure = failure
             self.suspended = suspended
             self.enacted = enacted
@@ -49,7 +50,7 @@ public final class ApexDeliveryCommand {
 
     public func suspend(_ serial: String) -> Outcome {
         guard let before = readStatus() else {
-            return Outcome(failure: .notConnected, suspended: false, enacted: false)
+            return Outcome(failure: .notConnected, suspended: nil, enacted: false)
         }
         switch ApexDeliveryPlan.make(
             action: .suspend, status: before.status, unsupported: unsupported()
@@ -61,6 +62,8 @@ public final class ApexDeliveryCommand {
             log.error("Apex: delivery stop refused: \(message.text)")
             return Outcome(failure: message, suspended: before.suspended, enacted: false)
         case .cancelTemporaryBasalThenStop:
+            // A failed cancel is logged and the stop goes all the same: 0x21 stops all delivery;
+            // the next reconciliation settles the temporary basal row from the status.
             let cancelled = cancelTemporaryBasal(serial)
             if let failure = cancelled.failure {
                 log.warn("Apex: the temporary basal was not cancelled before the stop: \(failure.text); the stop goes all the same")
@@ -76,7 +79,7 @@ public final class ApexDeliveryCommand {
 
     public func resume(_ serial: String) -> Outcome {
         guard let before = readStatus() else {
-            return Outcome(failure: .notConnected, suspended: false, enacted: false)
+            return Outcome(failure: .notConnected, suspended: nil, enacted: false)
         }
         switch ApexDeliveryPlan.make(
             action: .resume, status: before.status, unsupported: unsupported()
