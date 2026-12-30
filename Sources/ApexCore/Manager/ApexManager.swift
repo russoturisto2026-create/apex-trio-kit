@@ -340,7 +340,7 @@ public final class ApexManager: ApexFrameSink {
         })
         switch answer {
         case .refused: return ApexClockWrite(atMs: secondMs, failure: "the pump refused the clock")
-        case .none: return ApexClockWrite(atMs: secondMs, failure: "the pump did not acknowledge the clock")
+        case .none, .notSent: return ApexClockWrite(atMs: secondMs, failure: "the pump did not acknowledge the clock")
         case .accepted:
             exchange.forgetHeartbeat()
             return ApexClockWrite(atMs: secondMs, failure: nil)
@@ -362,7 +362,7 @@ public final class ApexManager: ApexFrameSink {
         guard let payload = try? ApexBtPassword.changePayload(value) else { return ApexFailure("out of range") }
         switch exchange.sendControlAndWait(ApexProtocol.ControlOpcode.setBtPassword, payload: payload) {
         case .refused: return ApexFailure("the pump refused the new password")
-        case .none: return ApexFailure("the pump did not acknowledge the new password")
+        case .none, .notSent: return ApexFailure("the pump did not acknowledge the new password")
         case .accepted: return nil
         }
     }
@@ -374,7 +374,7 @@ public final class ApexManager: ApexFrameSink {
     public func writeSettings(_ wanted: ApexSettings) -> ApexFailure? {
         switch exchange.sendControlAndWait(ApexProtocol.ControlOpcode.writeSettings, payload: wanted.toPayload()) {
         case .refused: return ApexFailure("the pump refused the settings")
-        case .none: return ApexFailure("the pump did not acknowledge the settings")
+        case .none, .notSent: return ApexFailure("the pump did not acknowledge the settings")
         case .accepted: break
         }
         // Remembered only once accepted: a refused write sets nothing.

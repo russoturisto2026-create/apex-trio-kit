@@ -259,7 +259,8 @@ public final class BolusReconciliation {
     ) -> Row {
         let row = HostWrite.Bolus(
             pumpId: record.flatMap { keys[$0.seq] }, timestampMs: max(action.acceptedAtMs, notBeforeMs()),
-            amountUnits: FaultyCell.startUnits(action, account), type: action.type, tempId: action.tempId
+            amountUnits: FaultyCell.startUnits(action, account), type: action.type, tempId: action.tempId,
+            slowSpeed: action.slowSpeed
         )
         return Row(row, .oursFaulty, ceiling: action.amount, suspicion, seq: record?.seq, faulty: suspicion != .sound, actionId: action.id)
     }

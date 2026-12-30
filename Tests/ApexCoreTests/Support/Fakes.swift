@@ -81,10 +81,33 @@ final class NoLink: ApexLink {
     let linkUpAtMs = 0
     weak var listener: ApexLinkListener?
 
-    func write(_ bytes: [UInt8]) -> Bool { false }
+    func write(_ bytes: [UInt8]) -> ApexWrite { .notSent }
     func connect(_ reason: String) {}
     func drop(_ reason: String) {}
     func checkPassword() -> Bool { false }
+    func noteHeartbeat() {}
+}
+
+/// A link that is up and answers each request at once as the test says.
+final class AnsweringLink: ApexLink {
+
+    var isConnected = true
+    let linkUpAtMs = 0
+    weak var listener: ApexLinkListener?
+
+    /// How many requests came.
+    private(set) var requests = 0
+    /// What the pump does with the next requests: the bytes it sends go to `listener`.
+    var onRequest: (AnsweringLink) -> ApexWrite = { _ in .done }
+
+    func write(_ bytes: [UInt8]) -> ApexWrite {
+        requests += 1
+        return onRequest(self)
+    }
+
+    func connect(_ reason: String) {}
+    func drop(_ reason: String) {}
+    func checkPassword() -> Bool { true }
     func noteHeartbeat() {}
 }
 

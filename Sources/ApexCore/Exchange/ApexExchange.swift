@@ -120,7 +120,7 @@ public final class ApexExchange: ApexLinkListener {
         match: @escaping (ApexResponseFrame) -> Bool,
         burstOf: ((ApexResponseFrame) -> Bool)? = nil,
         burstFrameCap: Int = 0,
-        sender: () -> Bool
+        sender: () -> ApexWrite
     ) -> Bool {
         runExchange(what, match: match, burstOf: burstOf, burstFrameCap: burstFrameCap, sender: sender).answered
     }
@@ -131,7 +131,7 @@ public final class ApexExchange: ApexLinkListener {
         burstOf: @escaping (ApexResponseFrame) -> Bool,
         burstFrameCap: Int = 0,
         silenceDropsLink: Bool = true,
-        sender: () -> Bool
+        sender: () -> ApexWrite
     ) -> [ApexResponseFrame]? {
         let done = runExchange(
             what, match: { burstOf($0) && $0.isLastRecord }, burstOf: burstOf, burstFrameCap: burstFrameCap,
@@ -140,16 +140,13 @@ public final class ApexExchange: ApexLinkListener {
         return done.answered ? done.frames : nil
     }
 
-    /// One request and the single frame that answered it, or nil when none did. Bursts go through `exchange`.
-    public func exchangeForAnswer(_ what: String, match: @escaping (ApexResponseFrame) -> Bool, sender: () -> Bool) -> ApexResponseFrame? {
-        runExchange(what, match: match, burstOf: nil, burstFrameCap: 0, sender: sender).answer
-    }
-
     /// Whether the exchange was answered, and by which frame when a single one answered it.
+    /// `sent` false: the request surely did not leave the phone.
     private struct Exchanged {
         let answered: Bool
         let answer: ApexResponseFrame?
         var frames: [ApexResponseFrame] = []
+        var sent = true
     }
 
     /// One request until it is answered. The Bluetooth module of the pump now and then swallows an
@@ -170,7 +167,7 @@ public final class ApexExchange: ApexLinkListener {
         read: Bool = false,
         valid: (ApexResponseFrame) -> Bool = { _ in true },
         silenceDropsLink: Bool = true,
-        sender: () -> Bool
+        sender: () -> ApexWrite
     ) -> Exchanged {
         let queuedAt = trace.now()
         exchangeLock.lock()
@@ -183,13 +180,13 @@ public final class ApexExchange: ApexLinkListener {
         if pumpDown.down {
             log.warn("Apex: \(what) not sent: the pump is taken as not working until its heartbeat or a new link")
             finished(what, ok: false, outcome: "pump_down", queuedAt: queuedAt, startedAt: startedAt)
-            return Exchanged(answered: false, answer: nil)
+            return Exchanged(answered: false, answer: nil, sent: false)
         }
         // A link held from before the password was taken out of the app is no link to work on.
         if !link.checkPassword() {
             link.drop("no password")
             finished(what, ok: false, outcome: "no_password", queuedAt: queuedAt, startedAt: startedAt)
-            return Exchanged(answered: false, answer: nil)
+            return Exchanged(answered: false, answer: nil, sent: false)
         }
         settleAfterConnecting()
         keepRequestsApart()
@@ -198,12 +195,13 @@ public final class ApexExchange: ApexLinkListener {
         while true {
             asked += 1
             let latch = arm(match, burst: burstOf)
-            if !sender() {
+            let written = sender()
+            if written != .done {
                 log.error("Apex: could not send \(what)")
                 abort()
                 pumpDown.noteReachability(reached: false, why: "not_sent")
                 finished(what, ok: false, outcome: "not_sent", queuedAt: queuedAt, startedAt: startedAt)
-                return Exchanged(answered: false, answer: nil)
+                return Exchanged(answered: false, answer: nil, sent: written != .notSent)
             }
             let answered = burstOf == nil ? awaitAnswer(latch, what) : awaitBurst(latch, what, burstFrameCap: burstFrameCap)
             waitLock.lock()
@@ -304,7 +302,7 @@ public final class ApexExchange: ApexLinkListener {
         parser.reset()
     }
 
-    public func sendRead(_ opcode: UInt8) -> Bool {
+    public func sendRead(_ opcode: UInt8) -> ApexWrite {
         send(group: ApexProtocol.groupControl, mode: ApexProtocol.modeHistory, opcode: opcode, parameter: ApexFrame.noParameter)
     }
 
@@ -333,17 +331,19 @@ public final class ApexExchange: ApexLinkListener {
 
     /// A control command whose payload is made the moment the request goes, after any wait for the pump.
     public func sendControlAndWait(_ opcode: UInt8, group: UInt8 = ApexProtocol.groupControl, makePayload: () -> [UInt8]) -> ApexAnswer {
-        let answer = exchangeForAnswer(
+        let exchanged = runExchange(
             "control \(hexByte(opcode))",
             match: {
                 $0.frameId == ApexProtocol.modeControl &&
                     ($0.objectType == ApexProtocol.ObjectType.ack || $0.objectType == ApexProtocol.ObjectType.rejected)
             },
+            burstOf: nil, burstFrameCap: 0,
             sender: {
                 send(group: group, mode: ApexProtocol.modeControl, opcode: opcode, parameter: ApexFrame.noParameter, payload: makePayload())
             }
         )
-        guard let answer else {
+        if !exchanged.sent { return .notSent }
+        guard let answer = exchanged.answer else {
             if !heartbeatOverAnswer { return .none }
             log.info("Apex: command \(hexByte(opcode)) acknowledged under the heartbeat")
             trace.event(.exch, "ack_under_heartbeat", ["opcode": hexByte(opcode)])
@@ -357,7 +357,7 @@ public final class ApexExchange: ApexLinkListener {
         return .accepted
     }
 
-    public func send(group: UInt8, mode: UInt8, opcode: UInt8, parameter: UInt8, payload: [UInt8] = []) -> Bool {
+    public func send(group: UInt8, mode: UInt8, opcode: UInt8, parameter: UInt8, payload: [UInt8] = []) -> ApexWrite {
         do {
             let identity = try ApexFrame.identityOf(preferences.serialNumber)
             let request = try ApexFrame.buildRequest(
@@ -367,7 +367,7 @@ public final class ApexExchange: ApexLinkListener {
             return link.write(request)
         } catch {
             log.error("Apex: cannot build request, \(error)")
-            return false
+            return .notSent
         }
     }
 

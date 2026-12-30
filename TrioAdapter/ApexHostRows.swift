@@ -19,13 +19,15 @@ final class ApexHostRows: HostCarrier, HostHistory {
 
     /// Hands pump events to the app.
     var emit: (([NewPumpEvent]) -> Void)?
-    /// The pump accepted our bolus: its first row was handed over.
+    /// The pump accepted our bolus: its first row was handed over. Not called for a bolus the pump did not answer to.
     var onBolusAccepted: (() -> Void)?
     var onNotice: ((HostWrite.Notice) -> Void)?
     var onJournalFailed: ((HostWrite.JournalFailed) -> Void)?
     var onOpenLoop: (() -> Void)?
     /// The basal rate of the pump's schedule now, U/h: a temporary basal in percent is of this rate.
     var scheduledRate: () -> Double = { 0.0 }
+    /// Whether the pump gives boluses at the slow speed now: for a row that does not carry the speed.
+    var slowSpeedNow: () -> Bool = { false }
     var insulinType: () -> InsulinType? = { nil }
 
     init(_ settings: ApexManagerSettings, _ log: ApexLog) {
@@ -56,8 +58,8 @@ final class ApexHostRows: HostCarrier, HostHistory {
     private func earlyBolus(_ row: HostWrite.EarlyBolus) {
         let syncId = "apex-bolus-t\(row.tempId)"
         keep(ApexManagerState.Row(syncId: syncId, atMs: row.timestampMs, units: row.amountUnits, key: nil, waits: true))
-        emit?([bolusEvent(syncId, atMs: row.timestampMs, units: row.amountUnits, type: row.type, final: false)])
-        onBolusAccepted?()
+        emit?([bolusEvent(syncId, atMs: row.timestampMs, units: row.amountUnits, type: row.type, slowSpeed: row.slowSpeed, final: false)])
+        if !row.uncertain { onBolusAccepted?() }
     }
 
     private func bolus(_ row: HostWrite.Bolus) {
@@ -78,7 +80,7 @@ final class ApexHostRows: HostCarrier, HostHistory {
             log.warn("Apex: the bolus row \(syncId) is final in the app at \(before.units) U; it is not changed to \(row.amountUnits) U")
         }
         keep(ApexManagerState.Row(syncId: syncId, atMs: row.timestampMs, units: row.amountUnits, key: row.pumpId, waits: false))
-        emit?([bolusEvent(syncId, atMs: row.timestampMs, units: row.amountUnits, type: row.type, final: true)])
+        emit?([bolusEvent(syncId, atMs: row.timestampMs, units: row.amountUnits, type: row.type, slowSpeed: row.slowSpeed, final: true)])
     }
 
     private func keep(_ row: ApexManagerState.Row) {
@@ -89,13 +91,13 @@ final class ApexHostRows: HostCarrier, HostHistory {
         }
     }
 
-    private func bolusEvent(_ syncId: String, atMs: Int, units: Double, type: String, final: Bool) -> NewPumpEvent {
+    private func bolusEvent(_ syncId: String, atMs: Int, units: Double, type: String, slowSpeed: Bool?, final: Bool) -> NewPumpEvent {
         let start = Self.date(atMs)
         let raw = Data(syncId.utf8)
         if type == Self.priming {
             return NewPumpEvent(date: start, dose: nil, raw: raw, title: "Apex prime \(units) U", type: .prime)
         }
-        let lengthMs = BolusTiming.durationMs(units: units, slowSpeed: false)
+        let lengthMs = BolusTiming.durationMs(units: units, slowSpeed: slowSpeed ?? slowSpeedNow())
         let dose = DoseEntry(
             type: .bolus, startDate: start, endDate: start.addingTimeInterval(Double(lengthMs) / 1000.0), value: units, unit: .units,
             deliveredUnits: final ? units : nil, insulinType: insulinType(), automatic: type == Self.smb, isMutable: !final

@@ -20,9 +20,10 @@ public enum ReadRule {
     }
 }
 
-/// How the pump answered a control command.
+/// How the pump answered a control command. `none`: the command went, or may have gone, and no answer came:
+/// the pump may have taken it. `notSent`: it surely did not leave the phone.
 public enum ApexAnswer: Equatable {
-    case accepted, refused, none
+    case accepted, refused, none, notSent
 }
 
 /// Tells the answer to the exchange in front of us from a late one. Answers carry no identity, but

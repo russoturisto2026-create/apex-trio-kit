@@ -149,7 +149,7 @@ public final class ApexDriver {
     /// not reconciled yet, or has extended boluses allowed. Run on the driver's queue.
     private func refusedByPumpState() -> ApexMessage? {
         if !linkUp() { return .notConnected }
-        if pumpState.takesNoCommands { return .pumpNotTakingCommands }
+        if let closed = pumpState.closedBy { return closed }
         if !heartbeatTick.startIfNeeded() { return .noReconciliation }
         if pumpState.settings?.extendedBolusAllowed == true {
             notifier.post(.pumpSettings, detail: ApexMessage.extendedAllowed.text, urgent: true)

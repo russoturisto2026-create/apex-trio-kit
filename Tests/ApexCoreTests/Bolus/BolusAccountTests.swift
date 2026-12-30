@@ -1,3 +1,4 @@
+import Foundation
 import XCTest
 @testable import ApexCore
 
@@ -62,6 +63,26 @@ final class BolusAccountTests: XCTestCase {
         XCTAssertEqual(accepted.row, HostWrite.EarlyBolus(tempId: acceptedAt, timestampMs: acceptedAt, amountUnits: 1.0, type: "NORMAL"))
         XCTAssertTrue(accepted.action.seenNothing)
         XCTAssertFalse(accepted.action.lastWordSeen)
+    }
+
+    func testAPictureKeptBeforeTheSpeedWasKeptIsReadWithNoSpeed() throws {
+        let old = "{\"id\":1,\"acceptedAtMs\":2,\"amount\":1.5,\"type\":\"SMB\",\"journalTopSeq\":3," +
+            "\"frames\":0,\"cancelPressed\":false,\"cancelAccepted\":false,\"completed\":true}"
+        let action = try JSONDecoder().decode(Action.self, from: Data(old.utf8))
+        XCTAssertNil(action.slowSpeed)
+        XCTAssertEqual(action, Action(id: 1, acceptedAtMs: 2, amount: 1.5, type: "SMB", journalTopSeq: 3, completed: true))
+        let slow = Action(acceptedAtMs: 2, amount: 1.5, type: "SMB", journalTopSeq: 3, slowSpeed: true)
+        XCTAssertEqual(try JSONDecoder().decode(Action.self, from: JSONEncoder().encode(slow)), slow)
+    }
+
+    func testTheCancelThePumpAcceptedIsTheEndOfTheBolus() {
+        pastOf(3)
+        let action = accepted(0, 1.0)
+        XCTAssertTrue(account.waitsForItsEnd())
+        _ = finished(action, 0.0, frames: 0, pressed: true, cancelled: false, completed: false)
+        XCTAssertTrue(account.waitsForItsEnd(), "the pump did not accept the cancel")
+        _ = finished(action, 0.0, frames: 0, pressed: true, cancelled: true, completed: false)
+        XCTAssertFalse(account.waitsForItsEnd())
     }
 
     func testTheEndOfTheBolusIsKeptInThePicture() throws {

@@ -299,6 +299,27 @@ final class JournalPictureCasesTests: XCTestCase {
         XCTAssertEqual(row.tempId, acceptedAt)
     }
 
+    func testOurBolusWithNoAnswerAndNoRecordTheFieldStoodTheRowIsNothingAndANewBolusMayGo() throws {
+        let account = BolusAccount(bench.store, bench.serial)
+        _ = account.commandAccepted(acceptedAtMs: acceptedAt, units: 2.0, type: "NORMAL", uncertain: true, slowSpeed: true)
+        XCTAssertTrue(account.waitsForItsEnd())
+        XCTAssertTrue(try bench.settle(ten(), dayRaw: 200))
+        XCTAssertEqual(bench.rows().map { $0.amountUnits }, [0.0])
+        XCTAssertEqual(bench.rows().map { $0.tempId }, [acceptedAt])
+        XCTAssertEqual(bench.rows().map { $0.slowSpeed }, [true])
+        XCTAssertFalse(account.waitsForItsEnd())
+    }
+
+    func testOurBolusWithNoAnswerButWithItsRecordTheRowIsTheRecordAndANewBolusMayGo() throws {
+        let account = BolusAccount(bench.store, bench.serial)
+        _ = account.commandAccepted(acceptedAtMs: acceptedAt, units: 0.5, type: "NORMAL", uncertain: true, slowSpeed: false)
+        XCTAssertTrue(try bench.settle([at(0, 20)] + ten().prefix(9), dayRaw: 220))
+        XCTAssertEqual(bench.rows().map { $0.amountUnits }, [0.5])
+        XCTAssertEqual(bench.rows().map { $0.tempId }, [acceptedAt])
+        XCTAssertEqual(bench.rows().map { $0.slowSpeed }, [false])
+        XCTAssertFalse(account.waitsForItsEnd())
+    }
+
     func testOurWholeBolusWhoseCompletionFrameWasLostTheRowIsItsRecordNotTheLastProgressFrame() throws {
         let account = BolusAccount(bench.store, bench.serial)
         let action = account.commandAccepted(acceptedAtMs: acceptedAt, units: 0.5, type: "NORMAL").action

@@ -83,7 +83,7 @@ public final class TbrCommand {
         let offsetMs = pumpClock.offsetMs(serial)
         // With the clocks kept together the start the status works out is never before the minute of the command; it may be one later.
         let startAt = ApexClock.momentOf(TbrFacts.startFromStatus(card.status), offsetMs)
-        if answer == .none && startAt < ApexClock.minuteStart(sentAt) {
+        if answer != .accepted && startAt < ApexClock.minuteStart(sentAt) {
             return notDone("no answer to the command, and the temporary basal the pump runs began before it", .tbrNotConfirmed)
         }
         // The row first, then the status after the command is the last reconciliation: a restart in between

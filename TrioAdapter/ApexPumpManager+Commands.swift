@@ -77,7 +77,8 @@ extension ApexPumpManager: PumpManager {
         return bolusProgress
     }
 
-    /// The app is answered when the pump accepted the bolus, or when it is known that it did not.
+    /// The app is answered when the pump accepted the bolus, or when it is known that it did not. When the pump gave
+    /// no answer the app is told so: the delivery is uncertain.
     func enactBolus(units: Double, activationType: BolusActivationType, completion: @escaping (PumpManagerError?) -> Void) {
         if let closed = closedForInsulin() {
             completion(closed)
@@ -229,6 +230,7 @@ extension ApexPumpManager: PumpManager {
     private static func error(_ failure: ApexMessage?, otherwise text: String) -> PumpManagerError {
         let error = ApexKitError(failure?.text ?? text)
         if failure == .notConnected { return .connection(error) }
+        if failure == .deliveryUncertain { return .uncertainDelivery }
         return .deviceState(error)
     }
 }

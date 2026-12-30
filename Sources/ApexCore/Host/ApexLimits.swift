@@ -119,7 +119,7 @@ public final class ApexPumpSetup {
 
     public func setupForApp() -> Outcome {
         if !manager.linked { return failed(ApexMessage.notConnected.text) }
-        if pumpState.takesNoCommands { return failed(ApexMessage.pumpNotTakingCommands.text) }
+        if let closed = pumpState.closedBy { return failed(closed.text) }
         guard let current = manager.readStatus()?.settings else { return failed(ApexMessage.notConnected.text) }
         var wanted = current
         wanted.extendedBolusAllowed = false
@@ -145,7 +145,7 @@ public final class ApexPumpSetup {
     /// The password is not shown: it is on the pump's status screen, as B/P.
     public func changeBtPassword() -> (outcome: Outcome, candidates: [String]) {
         if !manager.linked { return (failed(ApexMessage.notConnected.text), []) }
-        if pumpState.takesNoCommands { return (failed(ApexMessage.pumpNotTakingCommands.text), []) }
+        if let closed = pumpState.closedBy { return (failed(closed.text), []) }
         if !pumpState.canChangePassword { return (failed(ApexMessage.passwordUnsupported.text), []) }
         let value = ApexBtPassword.random()
         if let failure = manager.setBtPassword(value) {

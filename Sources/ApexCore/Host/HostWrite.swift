@@ -40,7 +40,8 @@ public enum HostWrite: Equatable {
     /// One bolus row, final. `type` is the bolus type by name: NORMAL, SMB or PRIMING. `pumpId` is the
     /// key of the pump's record; nil for a bolus of ours that has none. `tempId` names the row written
     /// when the pump accepted our bolus, see `EarlyBolus`: that row is set to this one; nil for a bolus of
-    /// somebody else.
+    /// somebody else. `slowSpeed`: the bolus speed of the pump when we ordered the bolus; nil when it is not
+    /// known, as for a bolus of somebody else.
     public struct Bolus: Equatable {
 
         public var pumpId: Int?
@@ -48,29 +49,41 @@ public enum HostWrite: Equatable {
         public var amountUnits: Double
         public var type: String
         public var tempId: Int?
+        public var slowSpeed: Bool?
 
-        public init(pumpId: Int?, timestampMs: Int, amountUnits: Double, type: String, tempId: Int? = nil) {
+        public init(
+            pumpId: Int?, timestampMs: Int, amountUnits: Double, type: String, tempId: Int? = nil, slowSpeed: Bool? = nil
+        ) {
             self.pumpId = pumpId
             self.timestampMs = timestampMs
             self.amountUnits = amountUnits
             self.type = type
             self.tempId = tempId
+            self.slowSpeed = slowSpeed
         }
     }
 
     /// The row of our bolus written the moment the pump accepted it, at the ordered dose, under the temporary number `tempId`.
+    /// `uncertain`: the pump did not answer, the bolus may have been delivered; the row is written all the same, and
+    /// the `Bolus` with this `tempId` settles it. `slowSpeed` as in `Bolus`.
     public struct EarlyBolus: Equatable {
 
         public var tempId: Int
         public var timestampMs: Int
         public var amountUnits: Double
         public var type: String
+        public var uncertain: Bool
+        public var slowSpeed: Bool?
 
-        public init(tempId: Int, timestampMs: Int, amountUnits: Double, type: String) {
+        public init(
+            tempId: Int, timestampMs: Int, amountUnits: Double, type: String, uncertain: Bool = false, slowSpeed: Bool? = nil
+        ) {
             self.tempId = tempId
             self.timestampMs = timestampMs
             self.amountUnits = amountUnits
             self.type = type
+            self.uncertain = uncertain
+            self.slowSpeed = slowSpeed
         }
     }
 

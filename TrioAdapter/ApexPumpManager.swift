@@ -85,6 +85,7 @@ final class ApexPumpManager: DeviceManager {
             self?.alerts.accountOpened()
         }
         rows.scheduledRate = { [weak self] in self?.driver.pumpState.scheduledBasalRate ?? 0.0 }
+        rows.slowSpeedNow = { [weak self] in self?.driver.pumpState.settings?.lowBolusSpeed ?? false }
         rows.insulinType = { [weak self] in self?.insulinType }
         alerts.issue = { [weak self] alert in self?.pumpDelegate.notify { $0?.issueAlert(alert) } }
         alerts.retract = { [weak self] identifier in self?.pumpDelegate.notify { $0?.retractAlert(identifier: identifier) } }

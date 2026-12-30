@@ -54,8 +54,9 @@ public final class ApexBolusDelivery {
     /// before anything can have been delivered: from then on the app counts the bolus whatever fails
     /// after. A pump that answers the command with silence may have taken it all the same: its
     /// progress frames, which follow the acceptance within a second or two, say so, and then the
-    /// bolus is followed as an accepted one. What is reported is what the pump last said; the pump's
-    /// record is read by the caller. A heartbeat that comes meanwhile is handed to `onHeartbeat`, which
+    /// bolus is followed as an accepted one. With no such frame nobody knows: `onAccepted` is called
+    /// with `uncertain` true, so that the app counts the bolus, and it is followed no more. What is
+    /// reported is what the pump last said; the pump's record is read by the caller. A heartbeat that comes meanwhile is handed to `onHeartbeat`, which
     /// only notes it: nothing is read of the pump while the bolus runs.
     ///
     /// "A bolus runs" is a state of the whole driver: nothing is asked of the pump in it, neither a
@@ -66,7 +67,7 @@ public final class ApexBolusDelivery {
     public func bolus(
         units: Double,
         durationMs: Int,
-        onAccepted: (Int) -> Void,
+        onAccepted: (_ atMs: Int, _ uncertain: Bool) -> Void,
         onProgress: (Double) -> Void,
         onHeartbeat: (Int) -> Void
     ) -> ApexBolusOutcome {
@@ -82,16 +83,22 @@ public final class ApexBolusDelivery {
 
         let answer = exchange.sendControlAndWait(ApexProtocol.ControlOpcode.bolus, payload: payload)
         if answer == .refused { return .refused }
+        if answer == .notSent { return .notSent }
+        let acceptedAtMs = time.nowMs()
         // The time to a first progress frame is counted from the pump's acceptance.
         let acceptedAt = time.uptimeMs()
         let overBy = acceptedAt + durationMs + BolusTiming.afterEndMs
         if answer == .none {
             let until = acceptedAt + Self.firstProgressWaitMs
-            while progressFrames == 0 && !bolusFinished && time.uptimeMs() < until { time.sleep(ms: Self.bolusPollMs) }
-            if progressFrames == 0 && !bolusFinished { return .notSent }
+            while progressFrames == 0 && !bolusFinished && exchange.linked && time.uptimeMs() < until { time.sleep(ms: Self.bolusPollMs) }
+            if progressFrames == 0 && !bolusFinished {
+                log.warn("Apex: the pump did not answer the bolus command of \(units) U and shows no progress: it may deliver it, the reconciliation will tell")
+                onAccepted(acceptedAtMs, true)
+                return .uncertain(seen())
+            }
             log.warn("Apex: the pump did not answer the bolus command but delivers: its progress frames came")
         }
-        onAccepted(time.nowMs())
+        onAccepted(acceptedAtMs, false)
         var lastReported = -1.0
         while !bolusFinished && !bolusCancelAccepted {
             let delivered = bolusDelivered
@@ -124,13 +131,18 @@ public final class ApexBolusDelivery {
             heartbeatAtMs = 0
             onHeartbeat(late)
         }
-        return .delivered(ApexBolusOutcome.Delivered(
+        return .delivered(seen())
+    }
+
+    /// What the pump showed of the bolus so far.
+    private func seen() -> ApexBolusOutcome.Delivered {
+        ApexBolusOutcome.Delivered(
             reportedUnits: bolusDelivered,
             cancelled: bolusCancelAccepted,
             completed: bolusFinished,
             frames: progressFrames,
             cancelPressed: bolusCancelPressed
-        ))
+        )
     }
 
     /// Stop the running bolus, keeping what it delivered. Sent only while a bolus runs: with none, the
@@ -181,6 +193,6 @@ public final class ApexBolusDelivery {
 
     /// How often the running bolus is looked at.
     private static let bolusPollMs = 500
-    /// How long a command the pump did not answer waits for a first progress frame before it counts as not taken.
+    /// How long a command the pump did not answer waits for a first progress frame before it counts as uncertain.
     private static let firstProgressWaitMs = 5_000
 }

@@ -172,8 +172,8 @@ public final class ApexBluetoothLink: NSObject, ApexLink, CBCentralManagerDelega
     /// Write one payload and wait until the stack reports it done. One write at a time is the caller's
     /// to keep: every write goes through the exchange, which runs one at a time.
     ///
-    /// - Returns: false when there is no usable link, or the write did not complete in time
-    public func write(_ bytes: [UInt8]) -> Bool {
+    /// - Returns: `notSent` when there is no usable link, `unconfirmed` when the write failed or did not complete in time
+    public func write(_ bytes: [UInt8]) -> ApexWrite {
         let done = DispatchSemaphore(value: 0)
         var issued = false
         var attempt: Attempt?
@@ -195,7 +195,7 @@ public final class ApexBluetoothLink: NSObject, ApexLink, CBCentralManagerDelega
         }
         guard issued else {
             log.error("Apex: write attempted without a ready connection")
-            return false
+            return .notSent
         }
         let startedAt = trace.now()
         if done.wait(timeout: .now() + .milliseconds(Self.writeTimeoutMs)) == .timedOut {
@@ -206,11 +206,11 @@ public final class ApexBluetoothLink: NSObject, ApexLink, CBCentralManagerDelega
                 if writeDone === done { writeDone = nil }
                 end("write timeout", .stackSilent, attempt)
             }
-            return false
+            return .unconfirmed
         }
         let ok = writeSucceeded
         trace.event(.ble, "write", ["bytes": bytes.count, "ok": ok, "ms": trace.since(startedAt)])
-        return ok
+        return ok ? .done : .unconfirmed
     }
 
     // Bringing the link up

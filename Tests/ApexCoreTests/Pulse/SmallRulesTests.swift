@@ -577,9 +577,18 @@ final class ApexPumpStateTests: XCTestCase {
         XCTAssertFalse(state.unsupported)
         state.version = versionOf(4, 9, firmware: [6, 25])
         XCTAssertTrue(state.unsupported)
-        XCTAssertTrue(state.takesNoCommands)
+        XCTAssertEqual(state.closedBy, .pumpUnsupported)
         state.version = versionOf(4, 10, firmware: [6, 25])
         XCTAssertFalse(state.unsupported)
+    }
+
+    func testAStoppedPumpSaysWhyItTakesNoCommand() throws {
+        XCTAssertNil(state.closedBy)
+        let frame = singleFrame(hexToBytes(Frames.suspendedStatusV1))
+        let status = try XCTUnwrap(ApexStatusV1.decode(frame))
+        XCTAssertTrue(status.suspended)
+        state.applyStatus(status, raw: frame.raw, readAtMs: 0)
+        XCTAssertEqual(state.closedBy, status.activeAlarmCodes.isEmpty ? .pumpStopped : .pumpAlarm)
     }
 
     func testThePointIsTheWholeMinuteOfTheHeartbeat() {

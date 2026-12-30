@@ -149,7 +149,8 @@ public final class WholeJournal {
             let changed = abs(units - (seen[action.id] ?? 0.0)) >= ApexProtocol.halfStep
             if changed {
                 writes.append(.bolus(HostWrite.Bolus(
-                    pumpId: nil, timestampMs: max(action.acceptedAtMs, notBeforeMs), amountUnits: units, type: action.type, tempId: action.tempId
+                    pumpId: nil, timestampMs: max(action.acceptedAtMs, notBeforeMs), amountUnits: units, type: action.type, tempId: action.tempId,
+                    slowSpeed: action.slowSpeed
                 )))
             }
             if let notice = FaultyCell.notice(faulty: changed, ours: true, hasRecord: false, units: units, atMs: action.acceptedAtMs, sharedOn: sharedOn) {

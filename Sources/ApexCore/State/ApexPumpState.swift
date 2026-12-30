@@ -159,8 +159,16 @@ public final class ApexPumpState {
     public var suspended: Bool { statusCard?.status.suspended ?? false }
     public var locked: Bool { statusCard?.status.locked ?? false }
 
-    /// The pump takes no command: it is stopped, has an alarm, is locked, or the driver does not work with it.
-    public var takesNoCommands: Bool { suspended || !activeAlarmCodes.isEmpty || locked || unsupported }
+    /// Why the pump takes no command: the driver does not work with it, it has an alarm, is stopped or is
+    /// locked, the first of them that holds; nil when it takes one. An alarm can stop the pump, so it goes first.
+    public var closedBy: ApexMessage? {
+        if unsupported { return .pumpUnsupported }
+        if !activeAlarmCodes.isEmpty { return .pumpAlarm }
+        if suspended { return .pumpStopped }
+        return locked ? .pumpLocked : nil
+    }
+
+    public var takesNoCommands: Bool { closedBy != nil }
 
     /// The pump's protocol is older than the driver works with, see `ApexVersion.supported`; false while the version is not known.
     public var unsupported: Bool { version.map { !$0.supported } ?? false }

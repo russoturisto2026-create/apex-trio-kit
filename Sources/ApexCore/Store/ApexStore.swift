@@ -44,6 +44,8 @@ public struct Action: Equatable, Codable {
     public var cancelAccepted: Bool
     /// The pump's completion frame came.
     public var completed: Bool
+    /// The bolus speed of the pump at the command, slow or not; nil when it was not known.
+    public var slowSpeed: Bool?
 
     public init(
         id: Int = 0,
@@ -55,7 +57,8 @@ public struct Action: Equatable, Codable {
         frames: Int = 0,
         cancelPressed: Bool = false,
         cancelAccepted: Bool = false,
-        completed: Bool = false
+        completed: Bool = false,
+        slowSpeed: Bool? = nil
     ) {
         self.id = id
         self.acceptedAtMs = acceptedAtMs
@@ -67,6 +70,7 @@ public struct Action: Equatable, Codable {
         self.cancelPressed = cancelPressed
         self.cancelAccepted = cancelAccepted
         self.completed = completed
+        self.slowSpeed = slowSpeed
     }
 
     /// The temporary number of the row written when the pump accepted the bolus: the moment it did.
@@ -74,6 +78,9 @@ public struct Action: Equatable, Codable {
 
     /// The pump's last word on the bolus was seen: its completion frame, or the accepted cancel after a progress frame.
     public var lastWordSeen: Bool { completed || (cancelAccepted && frames > 0) }
+
+    /// The pump said the bolus is over: its completion frame came, or it accepted the cancel.
+    public var endSeen: Bool { completed || cancelAccepted }
 
     /// Nothing of the bolus was seen: no progress frame and no completion.
     public var seenNothing: Bool { frames == 0 && !completed }

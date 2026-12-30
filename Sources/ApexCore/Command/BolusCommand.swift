@@ -5,13 +5,15 @@
 /// 1. The bolus: a state of the whole driver, see `ApexBolusDelivery`: nothing is asked of the pump in it.
 ///    The moment the pump accepts it, our picture of it is opened and its row goes to the host app at the
 ///    ordered dose, see `BolusAccount.commandAccepted`. While it runs, the picture keeps the progress frames.
+///    A pump that does not answer may have taken it: the row goes all the same, and the app is told it is uncertain.
 /// 2. It ends with the completion frame, the accepted cancel, or the end by the ordered dose (see
 ///    `BolusTiming`) and five seconds more. The picture keeps what the pump showed last, the cancel and
 ///    the completion. When the pump's last word was seen and it gave less than ordered, the row shows
 ///    that at once, see `BolusAccount.seenRow`.
 /// 3. The reconciliation at the next heartbeat with no bolus running holds the picture against the
 ///    pump's records and its total, and closes it, see `BolusReconciliation`. A heartbeat noted during the
-///    bolus is answered as a heartbeat once the bolus ends.
+///    bolus is answered as a heartbeat once the bolus ends. After a bolus whose end was not seen
+///    no new one goes until this reconciliation, see `BolusAccount.waitsForItsEnd`.
 public final class BolusCommand {
 
     private let log: ApexLog
@@ -35,7 +37,8 @@ public final class BolusCommand {
         self.trace = trace
     }
 
-    /// What the command reports: `success` false with `enacted` true is a bolus that fell short.
+    /// What the command reports: `success` false with `enacted` true is a bolus that fell short. With the failure
+    /// `deliveryUncertain` nobody knows yet what the pump delivered: the row stands at the ordered dose.
     public struct Result: Equatable {
         public let success: Bool
         public let enacted: Bool
@@ -60,18 +63,24 @@ public final class BolusCommand {
         }
         if units <= 0.0 { return Result(success: false, enacted: false, deliveredUnits: 0.0, failure: .bolusZero) }
         let account = BolusAccount(store, serial)
+        if account.waitsForItsEnd() {
+            log.warn("Apex: a bolus of \(units) U not sent, \(ApexMessage.bolusNotSettled.text)")
+            return Result(success: false, enacted: false, deliveredUnits: 0.0, failure: .bolusNotSettled)
+        }
         var action: Action?
         var heartbeatDuringBolus: Int?
-        // Settings not read yet: the slow speed, the longer wait, is the safe one.
-        let slow = pumpState.settings?.lowBolusSpeed != false
+        let slowSpeed = pumpState.settings?.lowBolusSpeed
         let outcome = delivery.bolus(
             units: units,
-            durationMs: BolusTiming.durationMs(units: units, slowSpeed: slow),
-            onAccepted: { atMs in
-                let accepted = account.commandAccepted(acceptedAtMs: atMs, units: units, type: type)
+            // Settings not read yet: the slow speed, the longer wait, is the safe one.
+            durationMs: BolusTiming.durationMs(units: units, slowSpeed: slowSpeed ?? true),
+            onAccepted: { atMs, uncertain in
+                let accepted = account.commandAccepted(
+                    acceptedAtMs: atMs, units: units, type: type, uncertain: uncertain, slowSpeed: slowSpeed
+                )
                 action = accepted.action
                 carrier.carry(.earlyBolus(accepted.row), serial: serial)
-                trace.event(.state, "bolus_accepted", ["order": atMs, "units": units, "type": type])
+                trace.event(.state, "bolus_accepted", ["order": atMs, "units": units, "type": type, "uncertain": uncertain])
             },
             onProgress: { delivered in
                 onProgress(delivered)
@@ -82,6 +91,15 @@ public final class BolusCommand {
                 log.info("Apex: heartbeat during our bolus: no reconciliation while it runs, it is answered when the bolus ends")
             }
         )
+        if case let .uncertain(seen) = outcome, let order = action {
+            // A cancel the pump accepted in the wait ends the bolus: the picture keeps it.
+            _ = account.finished(
+                order, reportedUnits: seen.reportedUnits, frames: seen.frames, cancelPressed: seen.cancelPressed,
+                cancelAccepted: seen.cancelled, completed: seen.completed
+            )
+            if let noted = delivery.takeNotedHeartbeat() { heartbeatTick.run(heartbeatAtMs: noted) }
+            return Result(success: false, enacted: false, deliveredUnits: 0.0, failure: .deliveryUncertain)
+        }
         guard case let .delivered(delivered) = outcome, let order = action else {
             let failure: ApexMessage = outcome == .refused ? .refusedByPump : .bolusFailed
             log.error("Apex: bolus of \(units) U not started, \(failure.text)")

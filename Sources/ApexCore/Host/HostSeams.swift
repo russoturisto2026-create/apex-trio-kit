@@ -103,6 +103,19 @@ public protocol ApexNotifier: AnyObject {
     func dismiss(_ alert: ApexAlert)
 }
 
+/// What became of one write to the pump.
+public enum ApexWrite: Equatable {
+
+    /// The stack confirmed it.
+    case done
+
+    /// It was handed to the stack, and the stack reported an error or nothing in time: the pump may have got it.
+    case unconfirmed
+
+    /// It did not leave the phone.
+    case notSent
+}
+
 /// The Bluetooth link to the pump, as the exchange needs it. The app's side implements it over
 /// CoreBluetooth: one write at a time, confirmed by the stack before `write` returns.
 public protocol ApexLink: AnyObject {
@@ -113,8 +126,8 @@ public protocol ApexLink: AnyObject {
     /// The phone's clock when the link came up, milliseconds; 0 when there is none.
     var linkUpAtMs: Int { get }
 
-    /// Send one request. Returns when the stack confirmed the write, true, or refused it, false.
-    func write(_ bytes: [UInt8]) -> Bool
+    /// Send one request. Returns when the stack reported on the write, or did not in time.
+    func write(_ bytes: [UInt8]) -> ApexWrite
 
     /// Ask for a link, for the reason given. With a link up or on its way this asks for nothing new.
     func connect(_ reason: String)

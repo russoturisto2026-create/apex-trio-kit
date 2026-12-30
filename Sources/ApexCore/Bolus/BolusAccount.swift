@@ -3,6 +3,7 @@
 ///
 /// - The pump accepts our bolus: it gets its cell, and its row goes to the host app at once, at the ordered
 ///   dose, under a temporary number, see `commandAccepted`. More insulin on board than went in is less harm than less.
+///   So does a bolus the pump did not answer to: it may have been delivered.
 /// - While it runs, the picture keeps what the pump shows: its progress frames, the cancel.
 /// - It ends: when the pump's last word on it was seen (the completion frame, or the accepted cancel
 ///   after a progress frame) and it gave less than ordered, the row shows that at once, see `seenRow`.
@@ -24,14 +25,28 @@ public final class BolusAccount {
         store.cells(serial).filter { $0.open }.compactMap { $0.action }.sorted { $0.acceptedAtMs < $1.acceptedAtMs }
     }
 
-    /// The pump accepted a bolus of ours at `acceptedAtMs`: it gets its cell, with the place the journal
-    /// stood at by the records kept at the last heartbeat, and the row that goes to the host app at once.
-    public func commandAccepted(acceptedAtMs: Int, units: Double, type: String) -> (action: Action, row: HostWrite.EarlyBolus) {
-        var action = Action(acceptedAtMs: acceptedAtMs, amount: units, type: type, journalTopSeq: BolusCells(store, serial).topSeq())
+    /// The end of a bolus of ours was not seen, and it is not reconciled yet: the pump may still deliver it, or
+    /// have delivered less. No new bolus goes until the reconciliation settles it.
+    public func waitsForItsEnd() -> Bool {
+        openActions().contains { !$0.endSeen }
+    }
+
+    /// The pump accepted a bolus of ours at `acceptedAtMs`, or did not answer to it, `uncertain`: it gets its
+    /// cell, with the place the journal stood at by the records kept at the last heartbeat, and the row that
+    /// goes to the host app at once.
+    /// `slowSpeed`: the bolus speed of the pump now, nil when it is not known.
+    public func commandAccepted(
+        acceptedAtMs: Int, units: Double, type: String, uncertain: Bool = false, slowSpeed: Bool? = nil
+    ) -> (action: Action, row: HostWrite.EarlyBolus) {
+        var action = Action(
+            acceptedAtMs: acceptedAtMs, amount: units, type: type, journalTopSeq: BolusCells(store, serial).topSeq(), slowSpeed: slowSpeed
+        )
         let cell = store.putCell(serial, BolusCell(action: action, inHost: true))
         // The picture carries the id of its cell from here on.
         action = cell.action ?? action
-        return (action, HostWrite.EarlyBolus(tempId: action.tempId, timestampMs: acceptedAtMs, amountUnits: units, type: type))
+        return (action, HostWrite.EarlyBolus(
+            tempId: action.tempId, timestampMs: acceptedAtMs, amountUnits: units, type: type, uncertain: uncertain, slowSpeed: slowSpeed
+        ))
     }
 
     /// The pump reported `seenUnits` delivered of our running bolus in a progress frame. Nothing is stored
@@ -73,7 +88,10 @@ public final class BolusAccount {
         // A completion frame with no dose in it and no progress frame before: nothing was seen.
         if action.frames == 0 && seen <= 0.0 { return nil }
         if !action.lastWordSeen || seen > action.amount - ApexProtocol.halfStep { return nil }
-        return HostWrite.Bolus(pumpId: nil, timestampMs: action.acceptedAtMs, amountUnits: seen, type: action.type, tempId: action.tempId)
+        return HostWrite.Bolus(
+            pumpId: nil, timestampMs: action.acceptedAtMs, amountUnits: seen, type: action.type, tempId: action.tempId,
+            slowSpeed: action.slowSpeed
+        )
     }
 
     /// Which of our pictures in `open` each of `records` is the record of, in the records' order: the
@@ -111,7 +129,7 @@ public final class BolusAccount {
     public func row(_ bolus: ApexBolusRecord, _ action: Action, key: Int?, notBeforeMs: Int) -> HostWrite.Bolus {
         HostWrite.Bolus(
             pumpId: key, timestampMs: max(action.acceptedAtMs, notBeforeMs), amountUnits: bolus.deliveredUnits,
-            type: action.type, tempId: action.tempId
+            type: action.type, tempId: action.tempId, slowSpeed: action.slowSpeed
         )
     }
 
