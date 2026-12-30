@@ -1,29 +1,6 @@
 import XCTest
 @testable import ApexCore
 
-/// A link whose pump answers every request with the same frames, at once.
-private final class AnsweringLink: ApexLink {
-
-    let isConnected = true
-    let linkUpAtMs = 0
-    weak var listener: ApexLinkListener?
-    private let answer: [[UInt8]]
-
-    init(_ answer: [[UInt8]]) {
-        self.answer = answer
-    }
-
-    func write(_ bytes: [UInt8]) -> Bool {
-        for frame in answer { listener?.onDataReceived(frame) }
-        return true
-    }
-
-    func connect(_ reason: String) {}
-    func drop(_ reason: String) {}
-    func checkPassword() -> Bool { true }
-    func noteHeartbeat() {}
-}
-
 /// Today of the daily statistics is the record number 0, whatever came first.
 final class DailyStatsReadTests: XCTestCase {
 
@@ -37,8 +14,13 @@ final class DailyStatsReadTests: XCTestCase {
     }
 
     private func read(_ frames: [[UInt8]]) throws -> ApexJournalAnswer<ApexDailyRecord> {
+        let link = AnsweringLink()
+        link.onRequest = { link in
+            for frame in frames { link.listener?.onDataReceived(frame) }
+            return .done
+        }
         let driver = ApexDriver(
-            link: AnsweringLink(frames), store: MemoryStore(), preferences: TestPreferences(), notifier: CollectingNotifier(),
+            link: link, store: MemoryStore(), preferences: TestPreferences(), notifier: CollectingNotifier(),
             carrier: CollectingCarrier(), history: FakeHistory(), log: CollectingLog(), time: TestTime()
         )
         return try XCTUnwrap(driver.manager.readDailyStats())
