@@ -50,6 +50,10 @@ public enum ApexProtocol {
         public static let switchProfile: UInt8 = 0x04
         public static let cancelTbr: UInt8 = 0x05
         public static let bolus: UInt8 = 0x12
+
+        /// Stop or start all delivery: payload 0x01 stops, 0x00 starts. The pump acknowledges with
+        /// `a1/55`; the state is confirmed from Status V1.
+        public static let setDelivery: UInt8 = 0x21
         public static let setClock: UInt8 = 0x31
         public static let writeSettings: UInt8 = 0x32
 

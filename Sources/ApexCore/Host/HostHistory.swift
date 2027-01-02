@@ -68,6 +68,10 @@ public enum ApexMessage: String, Equatable {
     case setupAlready = "the pump is already set up"
     case setupFailed = "the pump was not set up"
     case passwordChangeFailed = "the password was not changed"
+    case pumpLocked = "the pump's keypad is locked"
+    case pumpAlarm = "the pump has an active alarm"
+    case pumpUnsupported = "the pump's protocol is not supported"
+    case deliveryNotConfirmed = "the pump did not confirm the delivery change"
 
     public var text: String { rawValue }
 }

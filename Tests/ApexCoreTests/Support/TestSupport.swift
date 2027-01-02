@@ -26,6 +26,32 @@ func withCrc(_ body: [UInt8]) -> [UInt8] {
     body + CrcUtil.crc16ModbusLeBytes(body)
 }
 
+/// A Status V1 of a pump for the delivery command tests.
+func deliveryStatus(
+    suspended: Bool = false,
+    tbrActive: Bool = false,
+    locked: Bool = false,
+    alarms: [Int] = []
+) -> ApexStatusV1 {
+    ApexStatusV1(
+        activeProfileIndex: 0,
+        clockSeconds: 0,
+        reservoirUnits: 100.0,
+        deliveredTodayUnits: 0.0,
+        lastStop: nil,
+        tbrElapsedMinutes: tbrActive ? 5 : 0,
+        scheduledBasalRate: suspended ? 0.0 : 1.0,
+        suspended: suspended,
+        locked: locked,
+        tbrActive: tbrActive,
+        tbrRate: tbrActive ? 1.2 : 0.0,
+        tbrMode: 1,
+        activeAlarmCodes: alarms,
+        tbrDurationMinutes: tbrActive ? 30 : 0,
+        batteryBars: 4
+    )
+}
+
 /// The frame with its last two bytes made the CRC of the rest.
 func crcMadeGood(_ frame: [UInt8]) -> [UInt8] {
     withCrc(Array(frame[0..<frame.count - 2]))

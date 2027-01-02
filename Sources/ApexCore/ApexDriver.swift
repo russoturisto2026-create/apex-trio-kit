@@ -18,6 +18,7 @@ public final class ApexDriver {
     public let pumpClock: ApexPumpClock
     public let tbrReconciliation: TbrReconciliation
     public let tbrCommand: TbrCommand
+    public let deliveryCommand: ApexDeliveryCommand
     public let limits: ApexLimits
     public let pumpSetup: ApexPumpSetup
     public let heartbeatTick: HeartbeatTick
@@ -50,11 +51,20 @@ public final class ApexDriver {
         trace = ApexTrace(log, preferences, time)
         exchange = ApexExchange(log, preferences, link, trace, notifier, time)
         bolusDelivery = ApexBolusDelivery(log, time, exchange)
-        manager = ApexManager(log, preferences, time, state, trace, exchange, bolusDelivery)
+        let manager = ApexManager(log, preferences, time, state, trace, exchange, bolusDelivery)
+        self.manager = manager
         pumpClock = ApexPumpClock(log, store, state, manager, bolusDelivery, time)
         tbrReconciliation = TbrReconciliation(log, store, carrier, trace)
         let tbrReader = TbrFactsReader(log, manager)
-        tbrCommand = TbrCommand(log, time, manager, exchange, pumpClock, history, tbrReconciliation, tbrReader, trace)
+        let tbrCommand = TbrCommand(log, time, manager, exchange, pumpClock, history, tbrReconciliation, tbrReader, trace)
+        self.tbrCommand = tbrCommand
+        deliveryCommand = ApexDeliveryCommand(
+            log, time, trace,
+            readStatus: { manager.readStatus() },
+            unsupported: { state.unsupported },
+            cancelTemporaryBasal: { tbrCommand.cancel($0) },
+            sendDelivery: { manager.setDelivery(stopped: $0) }
+        )
         limits = ApexLimits(log, preferences, manager, state, notifier, tbrCommand, trace)
         pumpSetup = ApexPumpSetup(log, manager, state, notifier, preferences)
         let periodKeeper = BasalPeriodKeeper(log, preferences, store, history, trace)
@@ -196,6 +206,36 @@ public final class ApexDriver {
                 return
             }
             completion(tbrCommand.cancel(serial()))
+        }
+    }
+
+    /// Stop delivery in its turn. Called only for a person's stop; the loop never calls it. A bolus
+    /// of ours is stopped first; the pump stop waits for the bolus command to leave the queue.
+    public func suspendDelivery(completion: @escaping (ApexDeliveryCommand.Outcome) -> Void) {
+        if bolusDelivery.bolusInProgress { stopBolus() }
+        queue.async { [self] in
+            guard linkUp() else {
+                completion(ApexDeliveryCommand.Outcome(
+                    failure: .notConnected, suspended: nil, enacted: false
+                ))
+                return
+            }
+            completion(deliveryCommand.suspend(serial()))
+        }
+    }
+
+    /// Start delivery in its turn. Called only for a person's start; the loop never calls it.
+    /// Deliberately does not use `refusedByPumpState`: a stopped pump takes no insulin command, but
+    /// it can be started.
+    public func resumeDelivery(completion: @escaping (ApexDeliveryCommand.Outcome) -> Void) {
+        queue.async { [self] in
+            guard linkUp() else {
+                completion(ApexDeliveryCommand.Outcome(
+                    failure: .notConnected, suspended: nil, enacted: false
+                ))
+                return
+            }
+            completion(deliveryCommand.resume(serial()))
         }
     }
 
